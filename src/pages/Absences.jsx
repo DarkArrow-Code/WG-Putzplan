@@ -1,11 +1,13 @@
 import { useState, useEffect } from 'react'
 import { Calendar as CalendarIcon, Plus, Trash2, AlertCircle } from 'lucide-react'
+import { useI18n } from '../i18n'
 
 export default function Absences({ user }) {
   const [absences, setAbsences] = useState([])
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const { t, locale } = useI18n()
 
   const loadAbsences = () => {
     fetch('/api/absences')
@@ -35,7 +37,7 @@ export default function Absences({ user }) {
   }
 
   const handleDelete = async (id) => {
-    if (!confirm('Eintrag wirklich löschen?')) return
+    if (!confirm(t('abs.confirmDelete'))) return
     await fetch(`/api/absences/${id}`, { method: 'DELETE' })
     loadAbsences()
   }
@@ -43,26 +45,25 @@ export default function Absences({ user }) {
   return (
     <div className="absences-container">
       <header className="absences-header">
-        <h1 className="absences-title">Abwesenheiten</h1>
-        <p className="absences-subtitle">Trage hier ein, wann du nicht in der WG bist.</p>
+        <h1 className="absences-title">{t('abs.title')}</h1>
+        <p className="absences-subtitle">{t('abs.subtitle')}</p>
       </header>
 
       <div className="rule-alert">
         <AlertCircle className="rule-icon" />
         <div className="rule-text">
-          <strong>Regel:</strong> Wenn du in einer Woche 3 oder mehr Tage abwesend bist, 
-          wirst du bei der Aufgabenverteilung für diese Woche automatisch übersprungen.
+          <strong>{t('abs.ruleLabel')}</strong> {t('abs.ruleText')}
         </div>
       </div>
 
       <div className="form-card">
         <h2 className="form-title">
           <CalendarIcon className="form-title-icon" />
-          Neue Abwesenheit eintragen
+          {t('abs.newTitle')}
         </h2>
         <form onSubmit={handleAdd} className="form-wrapper">
           <div className="form-group">
-            <label className="form-label">Von</label>
+            <label className="form-label">{t('abs.from')}</label>
             <input 
               type="date" 
               value={startDate}
@@ -72,7 +73,7 @@ export default function Absences({ user }) {
             />
           </div>
           <div className="form-group">
-            <label className="form-label">Bis</label>
+            <label className="form-label">{t('abs.to')}</label>
             <input 
               type="date" 
               value={endDate}
@@ -87,15 +88,15 @@ export default function Absences({ user }) {
             disabled={isSubmitting || !startDate || !endDate}
             className="btn-submit"
           >
-            <Plus className="w-5 h-5" /> Eintragen
+            <Plus className="w-5 h-5" /> {t('abs.submit')}
           </button>
         </form>
       </div>
 
       <div>
-        <h3 className="list-title">Alle eingetragenen Abwesenheiten</h3>
+        <h3 className="list-title">{t('abs.listTitle')}</h3>
         {absences.length === 0 ? (
-          <p className="list-empty">Keine Abwesenheiten eingetragen.</p>
+          <p className="list-empty">{t('abs.empty')}</p>
         ) : (
           <div className="absences-list">
             {absences.map(abs => (
@@ -112,12 +113,12 @@ export default function Absences({ user }) {
                       {abs.user_name}
                       {abs.user_id === user.id && (
                         <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-medium">
-                          Du
+                          {t('common.you')}
                         </span>
                       )}
                     </p>
                     <p className="text-slate-500 text-sm mt-0.5">
-                      {new Date(abs.start_date).toLocaleDateString('de-DE')} - {new Date(abs.end_date).toLocaleDateString('de-DE')}
+                      {new Date(abs.start_date).toLocaleDateString(locale)} - {new Date(abs.end_date).toLocaleDateString(locale)}
                     </p>
                   </div>
                 </div>

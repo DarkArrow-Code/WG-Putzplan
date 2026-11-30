@@ -1,11 +1,13 @@
 import { useState, useEffect } from 'react'
 import { Plus, Trash2, Edit2, Save, X } from 'lucide-react'
+import { useI18n } from '../i18n'
 
 export default function Tasks() {
   const [tasks, setTasks] = useState([])
   const [isEditing, setIsEditing] = useState(null)
   const [editForm, setEditForm] = useState({})
   const [isAdding, setIsAdding] = useState(false)
+  const { t } = useI18n()
 
   const loadTasks = () => {
     fetch('/api/tasks')
@@ -33,7 +35,7 @@ export default function Tasks() {
   }
 
   const handleDelete = async (id) => {
-    if(!confirm('Aufgabe wirklich löschen?')) return
+    if(!confirm(t('tasks.confirmDelete'))) return
     await fetch(`/api/tasks/${id}`, { method: 'DELETE' })
     loadTasks()
   }
@@ -50,17 +52,17 @@ export default function Tasks() {
       <div className="task-form-card">
         <div className="form-grid">
           <div>
-            <label className="form-label">Titel</label>
+            <label className="form-label">{t('tasks.fieldTitle')}</label>
             <input 
               type="text" 
               value={formData.title} 
               onChange={e => setFormData({...formData, title: e.target.value})}
               className="form-input"
-              placeholder="z.B. Küche putzen"
+              placeholder={t('tasks.titlePlaceholder')}
             />
           </div>
           <div>
-            <label className="form-label">Beschreibung</label>
+            <label className="form-label">{t('tasks.fieldDescription')}</label>
             <textarea 
               value={formData.description} 
               onChange={e => setFormData({...formData, description: e.target.value})}
@@ -70,18 +72,18 @@ export default function Tasks() {
           </div>
           <div className="form-grid-2">
             <div>
-              <label className="form-label">Typ</label>
+              <label className="form-label">{t('tasks.fieldType')}</label>
               <select 
                 value={formData.type} 
                 onChange={e => setFormData({...formData, type: e.target.value})}
                 className="form-input"
               >
-                <option value="weekly">Wöchentlich</option>
-                <option value="monthly">Monatlich</option>
+                <option value="weekly">{t('common.weekly')}</option>
+                <option value="monthly">{t('common.monthly')}</option>
               </select>
             </div>
             <div>
-              <label className="form-label">Priorität (1 = Sehr wichtig)</label>
+              <label className="form-label">{t('tasks.fieldPriority')}</label>
               <input 
                 type="number" 
                 min="1" max="10"
@@ -94,10 +96,10 @@ export default function Tasks() {
         </div>
         <div className="form-actions">
           <button onClick={onCancel} className="btn-secondary">
-            <X className="btn-save-icon" /> Abbrechen
+            <X className="btn-save-icon" /> {t('common.cancel')}
           </button>
           <button onClick={() => onSave(formData)} className="btn-save">
-            <Save className="btn-save-icon" /> Speichern
+            <Save className="btn-save-icon" /> {t('common.save')}
           </button>
         </div>
       </div>
@@ -108,14 +110,14 @@ export default function Tasks() {
     <div className="tasks-container">
       <div className="tasks-header">
         <div>
-          <h1 className="tasks-title">Aufgaben verwalten</h1>
-          <p className="tasks-subtitle">Hier definierst du die Vorlagen für den Putzplan.</p>
+          <h1 className="tasks-title">{t('tasks.title')}</h1>
+          <p className="tasks-subtitle">{t('tasks.subtitle')}</p>
         </div>
         <button 
           onClick={() => setIsAdding(true)}
           className="btn-primary"
         >
-          <Plus className="btn-icon" /> Neue Aufgabe
+          <Plus className="btn-icon" /> {t('tasks.new')}
         </button>
       </div>
 
@@ -133,10 +135,10 @@ export default function Tasks() {
                 <div className="task-card-header">
                   <h3 className="task-card-title">{task.title}</h3>
                   <span className="badge-prio">
-                    Prio {task.default_priority}
+                    {t('common.prio', { n: task.default_priority })}
                   </span>
                   <span className={task.type === 'weekly' ? 'badge-type-weekly' : 'badge-type-monthly'}>
-                    {task.type === 'weekly' ? 'Wöchentlich' : 'Monatlich'}
+                    {task.type === 'weekly' ? t('common.weekly') : t('common.monthly')}
                   </span>
                 </div>
                 <p className="task-card-desc">{task.description}</p>

@@ -63,6 +63,18 @@
     @apply bg-gradient-to-r from-blue-600 to-indigo-600 text-white;
   }
 
+  .hero-card.overdue {
+    @apply bg-gradient-to-r from-red-600 to-orange-600 text-white;
+  }
+
+  .hero-overdue-tag {
+    @apply ml-1 pl-2 border-l border-white/40 font-semibold;
+  }
+
+  .overdue-alert {
+    @apply flex items-start gap-3 bg-red-50 text-red-700 border border-red-200 rounded-2xl p-4 mb-4 text-sm font-medium;
+  }
+
   .hero-bg-icon {
     @apply absolute top-0 right-0 p-8 opacity-10;
   }
@@ -125,6 +137,14 @@
 
   .other-task-card.pending {
     @apply bg-white border-slate-200;
+  }
+
+  .other-task-card.overdue {
+    @apply bg-red-50/60 border-red-200;
+  }
+
+  .overdue-badge {
+    @apply text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded-full font-medium;
   }
 
   .other-task-user {
