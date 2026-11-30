@@ -1,9 +1,11 @@
 import { useState, useEffect, useCallback } from 'react'
 import { KeyRound, Mail, Copy, Check, RefreshCw } from 'lucide-react'
 import { authFetch } from '../api'
+import { useI18n } from '../i18n'
 
 function CopyButton({ value }) {
   const [copied, setCopied] = useState(false)
+  const { t } = useI18n()
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(value)
@@ -19,7 +21,7 @@ function CopyButton({ value }) {
       className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-medium px-4 py-2 rounded-xl transition-colors"
     >
       {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-      {copied ? 'Kopiert' : 'Kopieren'}
+      {copied ? t('mail.copied') : t('mail.copy')}
     </button>
   )
 }
@@ -33,18 +35,19 @@ export default function MailCode() {
   const [data, setData] = useState(null)
   const [expiresAt, setExpiresAt] = useState(null)
   const [now, setNow] = useState(() => Date.now())
-  const [error, setError] = useState('')
+  const [error, setError] = useState(false)
+  const { t } = useI18n()
 
   const load = useCallback(async () => {
     try {
       const res = await authFetch('/api/wg-code')
-      if (!res.ok) throw new Error('Code konnte nicht geladen werden')
+      if (!res.ok) throw new Error('load failed')
       const json = await res.json()
       setData(json)
       setExpiresAt(json.totp ? Date.now() + json.totp.remaining * 1000 : null)
-      setError('')
-    } catch (err) {
-      setError(err.message)
+      setError(false)
+    } catch {
+      setError(true)
     }
   }, [])
 
@@ -81,12 +84,12 @@ export default function MailCode() {
   return (
     <div className="max-w-2xl mx-auto p-6">
       <header className="mb-8">
-        <h1 className="text-3xl font-bold text-slate-900">WG-Mail Code</h1>
-        <p className="text-slate-500 mt-1">Sicherheitscode für das gemeinsame Outlook-Konto.</p>
+        <h1 className="text-3xl font-bold text-slate-900">{t('mail.title')}</h1>
+        <p className="text-slate-500 mt-1">{t('mail.subtitle')}</p>
       </header>
 
       {error && (
-        <div className="bg-red-50 text-red-700 rounded-xl p-4 mb-6">{error}</div>
+        <div className="bg-red-50 text-red-700 rounded-xl p-4 mb-6">{t('mail.loadError')}</div>
       )}
 
       {!data && !error && (
@@ -99,10 +102,10 @@ export default function MailCode() {
         <div className="flex flex-col gap-6">
           <section className="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm">
             <h2 className="text-lg font-bold mb-1 flex items-center gap-2 text-slate-800">
-              <KeyRound className="w-5 h-5 text-blue-600" /> Authenticator-Code
+              <KeyRound className="w-5 h-5 text-blue-600" /> {t('mail.totpTitle')}
             </h2>
             <p className="text-sm text-slate-500 mb-4">
-              Beim Login „Code aus Authenticator-App verwenden“ wählen.
+              {t('mail.totpHint')}
             </p>
 
             {data.totp ? (
@@ -119,23 +122,23 @@ export default function MailCode() {
                     style={{ width: `${((remaining ?? 0) / data.totp.period) * 100}%` }}
                   />
                 </div>
-                <p className="text-xs text-slate-400 mt-2">Noch {remaining} s gültig, danach kommt automatisch ein neuer.</p>
+                <p className="text-xs text-slate-400 mt-2">{t('mail.totpRemaining', { n: remaining })}</p>
               </>
             ) : (
               <p className="text-slate-500 italic">
                 {data.totpError
-                  ? `Fehler: ${data.totpError}`
-                  : 'Noch nicht eingerichtet (WG_TOTP_SECRET fehlt).'}
+                  ? t('mail.totpError', { msg: data.totpError })
+                  : t('mail.totpNotSetup')}
               </p>
             )}
           </section>
 
           <section className="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm">
             <h2 className="text-lg font-bold mb-1 flex items-center gap-2 text-slate-800">
-              <Mail className="w-5 h-5 text-blue-600" /> Code per Mail
+              <Mail className="w-5 h-5 text-blue-600" /> {t('mail.mailTitle')}
             </h2>
             <p className="text-sm text-slate-500 mb-4">
-              Falls Microsoft einen Code per Mail schickt, erscheint er hier (max. {data.mailMaxAgeMinutes} Min. alt).
+              {t('mail.mailHint', { n: data.mailMaxAgeMinutes })}
             </p>
 
             {data.mail ? (
@@ -147,11 +150,11 @@ export default function MailCode() {
                   <CopyButton value={data.mail.code} />
                 </div>
                 <p className="text-xs text-slate-400 mt-2">
-                  Empfangen vor {mailAgeMinutes} Min.
+                  {t('mail.receivedAgo', { n: mailAgeMinutes })}
                 </p>
               </>
             ) : (
-              <p className="text-slate-500 italic">Gerade kein aktueller Code. Seite aktualisiert sich alle 10 s.</p>
+              <p className="text-slate-500 italic">{t('mail.noCode')}</p>
             )}
           </section>
         </div>

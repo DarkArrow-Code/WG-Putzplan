@@ -8,7 +8,7 @@
   }
 
   .nav-inner {
-    @apply max-w-4xl mx-auto px-4 md:px-6 flex items-center justify-between gap-2 h-16;
+    @apply max-w-5xl mx-auto px-4 md:px-6 flex items-center justify-between gap-2 h-16;
   }
 
   .nav-brand {
@@ -16,7 +16,7 @@
   }
 
   .nav-logo {
-    @apply hidden sm:inline font-extrabold text-xl text-blue-600 tracking-tight;
+    @apply hidden sm:inline whitespace-nowrap font-extrabold text-xl text-blue-600 tracking-tight;
   }
 
   .nav-links {
@@ -24,7 +24,7 @@
   }
 
   .nav-link {
-    @apply whitespace-nowrap px-3 md:px-4 py-2 rounded-xl text-sm font-semibold transition-all text-slate-500 hover:text-slate-900 hover:bg-slate-100;
+    @apply whitespace-nowrap px-3 py-2 rounded-xl text-sm font-semibold transition-all text-slate-500 hover:text-slate-900 hover:bg-slate-100;
   }
 
   .nav-link.active {
@@ -33,5 +33,21 @@
 
   .nav-logout {
     @apply text-sm font-semibold text-slate-500 hover:text-red-600 transition-colors bg-slate-50 hover:bg-red-50 px-3 md:px-4 py-2 rounded-xl shrink-0;
+  }
+
+  .nav-actions {
+    @apply flex items-center gap-2 shrink-0;
+  }
+
+  .lang-switch {
+    @apply inline-flex items-center bg-slate-100 rounded-xl p-0.5 shrink-0;
+  }
+
+  .lang-switch-btn {
+    @apply text-xs font-semibold text-slate-500 hover:text-slate-800 px-2 py-1.5 rounded-lg transition-colors;
+  }
+
+  .lang-switch-btn.active {
+    @apply bg-white text-blue-600 shadow-sm;
   }
 }

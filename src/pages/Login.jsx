@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { LogIn, UserPlus, Sparkles } from 'lucide-react'
+import { useI18n, LanguageSwitcher } from '../i18n'
 
 export default function Login({ setUser }) {
   const [users, setUsers] = useState([])
@@ -12,6 +13,7 @@ export default function Login({ setUser }) {
   const [isLoading, setIsLoading] = useState(false)
   const [floor, setFloor] = useState('EG')
   const navigate = useNavigate()
+  const { t, tError } = useI18n()
 
   const fetchUsers = () => {
     fetch('/api/users')
@@ -40,12 +42,12 @@ export default function Login({ setUser }) {
     e.preventDefault()
     if (isRegistering) {
       if (!newName || !password) {
-        setError('Bitte gib einen Namen und ein Passwort ein.')
+        setError(t('login.errNameAndPassword'))
         return
       }
     } else {
       if (!selectedName || !password) {
-        setError('Bitte wähle deinen Namen und gib ein Passwort ein.')
+        setError(t('login.errSelectAndPassword'))
         return
       }
     }
@@ -76,7 +78,7 @@ export default function Login({ setUser }) {
       }
 
       if (!res.ok) {
-        throw new Error(data.error || text || 'Fehler aufgetreten')
+        throw new Error(data.error || text || t('common.errorOccurred'))
       }
 
       localStorage.setItem('user', JSON.stringify(data.user))
@@ -84,7 +86,7 @@ export default function Login({ setUser }) {
       setUser(data.user)
       navigate('/')
     } catch (err) {
-      setError(err.message)
+      setError(tError(err.message))
     } finally {
       setIsLoading(false)
     }
@@ -93,13 +95,14 @@ export default function Login({ setUser }) {
   return (
     <div className="login-container">
       <div className="login-card">
+        <LanguageSwitcher className="login-lang-switch" />
         <div className="login-header">
           <div className="login-icon-wrapper">
             <Sparkles className="login-icon" />
           </div>
-          <h1 className="login-title">WG Putzplan</h1>
+          <h1 className="login-title">{t('login.title')}</h1>
           <p className="login-subtitle">
-            {isRegistering ? 'Neuen Mitbewohner anlegen' : 'Willkommen zurück! Bitte logge dich ein.'}
+            {isRegistering ? t('login.subtitleRegister') : t('login.subtitleLogin')}
           </p>
         </div>
 
@@ -113,7 +116,7 @@ export default function Login({ setUser }) {
           {isRegistering ? (
             <div className="space-y-6">
               <div>
-                <label className="login-label">Dein Name</label>
+                <label className="login-label">{t('login.yourName')}</label>
                 <input
                   type="text"
                   value={newName}
@@ -122,25 +125,25 @@ export default function Login({ setUser }) {
                     setError('')
                   }}
                   className="login-input"
-                  placeholder="Name eingeben..."
+                  placeholder={t('login.namePlaceholder')}
                 />
               </div>
               <div>
-                <label className="login-label">Dein Stockwerk</label>
+                <label className="login-label">{t('login.yourFloor')}</label>
                 <select
                   value={floor}
                   onChange={(e) => setFloor(e.target.value)}
                   className="login-select"
                 >
-                  <option value="EG">Erdgeschoss (EG)</option>
-                  <option value="OG1">1. Obergeschoss (OG1)</option>
-                  <option value="OG2">2. Obergeschoss (OG2)</option>
+                  <option value="EG">{t('floor.EG')}</option>
+                  <option value="OG1">{t('floor.OG1')}</option>
+                  <option value="OG2">{t('floor.OG2')}</option>
                 </select>
               </div>
             </div>
           ) : (
             <div>
-              <label className="login-label">Dein Name</label>
+              <label className="login-label">{t('login.yourName')}</label>
               <select
                 value={selectedName}
                 onChange={(e) => {
@@ -150,7 +153,7 @@ export default function Login({ setUser }) {
                 }}
                 className="login-select"
               >
-                <option value="">Bitte wählen...</option>
+                <option value="">{t('login.pleaseSelect')}</option>
                 {users.map(u => (
                   <option key={u.id} value={u.name}>{u.name}</option>
                 ))}
@@ -161,14 +164,14 @@ export default function Login({ setUser }) {
           {(selectedName || isRegistering) && (
             <div>
               <label className="login-label">
-                {isRegistering ? 'Setze ein Passwort' : 'Dein Passwort'}
+                {isRegistering ? t('login.setPassword') : t('login.yourPassword')}
               </label>
               <input
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="login-input"
-                placeholder="Passwort..."
+                placeholder={t('login.passwordPlaceholder')}
               />
             </div>
           )}
@@ -183,7 +186,7 @@ export default function Login({ setUser }) {
             ) : (
               <>
                 {isRegistering ? <UserPlus className="w-5 h-5" /> : <LogIn className="w-5 h-5" />}
-                {isRegistering ? 'Mitbewohner anlegen' : 'Einloggen'}
+                {isRegistering ? t('login.createRoommate') : t('login.login')}
               </>
             )}
           </button>
@@ -200,7 +203,7 @@ export default function Login({ setUser }) {
               }}
               className="login-toggle-btn"
             >
-              {isRegistering ? 'Zurück zum Login' : `Noch Platz in der WG? Neu registrieren (${users.length}/5 belegt)`}
+              {isRegistering ? t('login.backToLogin') : t('login.registerHint', { n: users.length })}
             </button>
           </div>
         )}

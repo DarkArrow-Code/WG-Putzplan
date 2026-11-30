@@ -318,6 +318,8 @@ app.delete('/users/:id', requireAuth, async (c) => {
 
   await db.batch([
     db.prepare('UPDATE users SET name = ?, password_hash = NULL, is_setup = 0 WHERE id = ?').bind(placeholderName, id),
+    // Overdue tasks from earlier weeks are not passed on to whoever takes the slot next
+    db.prepare("DELETE FROM weekly_assignments WHERE user_id = ? AND status != 'completed' AND week_start_date < ?").bind(id, getMonday(new Date())),
     db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id),
     db.prepare('DELETE FROM absences WHERE user_id = ?').bind(id)
   ])
@@ -467,6 +469,26 @@ function getMonday(d) {
   d = new Date(d);
   var day = d.getDay(), diff = d.getDate() - day + (day == 0 ? -6 : 1);
   return new Date(d.setDate(diff)).toISOString().split('T')[0];
+}
+
+// Carry-over: tasks that were not completed stay open for their person and show up
+// again every following week (in addition to the new tasks) until they are done.
+// Only weeks from this date on count, so old leftovers from before the feature are ignored.
+const CARRYOVER_START_WEEK = '2026-11-30'
+
+// Current week + all open tasks from earlier weeks (oldest first)
+async function getAssignmentsWithCarryover(db, weekStart) {
+  const { results } = await db.prepare(`
+    SELECT a.*, t.title, t.description, t.type, u.name as user_name,
+           CASE WHEN a.week_start_date < ? THEN 1 ELSE 0 END AS is_overdue
+    FROM weekly_assignments a
+    JOIN task_templates t ON a.task_id = t.id
+    JOIN users u ON a.user_id = u.id
+    WHERE a.week_start_date = ?
+       OR (a.status != 'completed' AND a.week_start_date < ? AND a.week_start_date >= ?)
+    ORDER BY is_overdue DESC, a.week_start_date ASC, a.current_priority ASC
+  `).bind(weekStart, weekStart, weekStart, CARRYOVER_START_WEEK).all()
+  return results
 }
 
 app.post('/assignments/generate', async (c) => {
@@ -646,14 +668,7 @@ app.post('/assignments/generate', async (c) => {
 
 app.get('/assignments', async (c) => {
   const weekStart = getMonday(new Date());
-  const { results } = await c.env.DB.prepare(`
-    SELECT a.*, t.title, t.description, t.type, u.name as user_name
-    FROM weekly_assignments a
-    JOIN task_templates t ON a.task_id = t.id
-    JOIN users u ON a.user_id = u.id
-    WHERE a.week_start_date = ?
-    ORDER BY a.current_priority ASC
-  `).bind(weekStart).all();
+  const results = await getAssignmentsWithCarryover(c.env.DB, weekStart);
   return c.json(results);
 })
 

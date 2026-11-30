@@ -8,25 +8,30 @@ import Admin from './pages/Admin'
 import MailCode from './pages/MailCode'
 import Roommates from './pages/Roommates'
 import { getToken, clearSession } from './api'
+import { useI18n, LanguageSwitcher } from './i18n'
 
 function Navigation({ user, onLogout }) {
   const location = useLocation()
+  const { t } = useI18n()
   if (!user || location.pathname === '/login') return null
 
   return (
     <nav className="nav-container">
       <div className="nav-inner">
         <div className="nav-brand">
-          <span className="nav-logo">WG Planer</span>
+          <span className="nav-logo">{t('nav.brand')}</span>
           <div className="nav-links">
-            <Link to="/" className={`nav-link ${location.pathname === '/' ? 'active' : ''}`}>Dashboard</Link>
-            <Link to="/tasks" className={`nav-link ${location.pathname === '/tasks' ? 'active' : ''}`}>Aufgaben</Link>
-            <Link to="/absences" className={`nav-link ${location.pathname === '/absences' ? 'active' : ''}`}>Abwesenheiten</Link>
-            <Link to="/mail-code" className={`nav-link ${location.pathname === '/mail-code' ? 'active' : ''}`}>Mail-Code</Link>
-            <Link to="/mitbewohner" className={`nav-link ${location.pathname === '/mitbewohner' ? 'active' : ''}`}>Mitbewohner</Link>
+            <Link to="/" className={`nav-link ${location.pathname === '/' ? 'active' : ''}`}>{t('nav.dashboard')}</Link>
+            <Link to="/tasks" className={`nav-link ${location.pathname === '/tasks' ? 'active' : ''}`}>{t('nav.tasks')}</Link>
+            <Link to="/absences" className={`nav-link ${location.pathname === '/absences' ? 'active' : ''}`}>{t('nav.absences')}</Link>
+            <Link to="/mail-code" className={`nav-link ${location.pathname === '/mail-code' ? 'active' : ''}`}>{t('nav.mailCode')}</Link>
+            <Link to="/mitbewohner" className={`nav-link ${location.pathname === '/mitbewohner' ? 'active' : ''}`}>{t('nav.roommates')}</Link>
           </div>
         </div>
-        <button onClick={onLogout} className="nav-logout">Logout</button>
+        <div className="nav-actions">
+          <LanguageSwitcher />
+          <button onClick={onLogout} className="nav-logout">{t('nav.logout')}</button>
+        </div>
       </div>
     </nav>
   )
