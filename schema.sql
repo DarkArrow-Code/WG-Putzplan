@@ -23,7 +23,10 @@ CREATE TABLE task_templates (
     description TEXT,
     type TEXT NOT NULL DEFAULT 'weekly', -- 'weekly' or 'monthly'
     default_priority INTEGER NOT NULL DEFAULT 5, -- Lower number = higher priority
-    floor_restriction TEXT -- 'OG1', 'OG2', 'EG' or NULL
+    floor_restriction TEXT, -- 'OG1', 'OG2', 'EG' or NULL
+    title_en TEXT,          -- English title (optional, falls back to title)
+    description_en TEXT,    -- English description (optional)
+    bath_variant TEXT       -- bathroom tasks of OG1/OG2: 'basic' or 'special'
 );
 
 -- Absences
@@ -87,3 +90,20 @@ CREATE TABLE IF NOT EXISTS security_codes (
 
 -- Create unique index to prevent duplicate task assignments per week
 CREATE UNIQUE INDEX IF NOT EXISTS idx_weekly_assignments_task_week ON weekly_assignments (task_id, week_start_date);
+
+-- Bathroom variants (used by the assignment logic instead of the title)
+UPDATE task_templates SET bath_variant = CASE WHEN title LIKE '%Spezial%' THEN 'special' ELSE 'basic' END
+WHERE floor_restriction IN ('OG1', 'OG2');
+
+-- English texts for the default tasks
+UPDATE task_templates SET title_en = 'Bathroom 1st floor (toilet & sink)', description_en = 'Clean the bathroom on the 1st floor (toilet and sink only).' WHERE title = 'Bad OG1 (Klo & Waschbecken)';
+UPDATE task_templates SET title_en = 'Bathroom 1st floor deep clean (incl. shower & mirror)', description_en = 'Thoroughly clean the bathroom on the 1st floor (toilet, sink, shower and mirror).' WHERE title = 'Bad OG1 Spezial (inkl. Dusche & Spiegel)';
+UPDATE task_templates SET title_en = 'Bathroom 2nd floor (toilet & sink)', description_en = 'Clean the bathroom on the 2nd floor (toilet and sink only).' WHERE title = 'Bad OG2 (Klo & Waschbecken)';
+UPDATE task_templates SET title_en = 'Bathroom 2nd floor deep clean (incl. shower & mirror)', description_en = 'Thoroughly clean the bathroom on the 2nd floor (toilet, sink, shower and mirror).' WHERE title = 'Bad OG2 Spezial (inkl. Dusche & Spiegel)';
+UPDATE task_templates SET title_en = 'Vacuum the staircase', description_en = 'Vacuum the whole staircase (from the attic down to the basement).' WHERE title = 'Treppenhaus saugen';
+UPDATE task_templates SET title_en = 'Kitchen surfaces', description_en = 'Wipe down and tidy the worktops, stove and sink thoroughly.' WHERE title = 'Küchenoberflächen';
+UPDATE task_templates SET title_en = 'Bathroom ground floor', description_en = 'Clean the guest bathroom on the ground floor (toilet, sink and mirror).' WHERE title = 'Bad EG';
+UPDATE task_templates SET title_en = 'Empty & wipe the fridge', description_en = 'Empty all fridge compartments, throw out expired food and wipe the compartments.' WHERE title = 'Kühlschrank ausräumen & wischen';
+UPDATE task_templates SET title_en = 'Clean the oven', description_en = 'Spray the oven with oven cleaner, let it soak and clean it thoroughly.' WHERE title = 'Backofen putzen';
+UPDATE task_templates SET title_en = 'Clean the extractor hood', description_en = 'Clean/wash the grease filters of the extractor hood and wipe the housing.' WHERE title = 'Abzugshaube putzen';
+UPDATE task_templates SET title_en = 'Mop the staircase', description_en = 'Mop the staircase (from the attic down to the basement).' WHERE title = 'Treppenhaus wischen';

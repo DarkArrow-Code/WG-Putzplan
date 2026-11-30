@@ -5,7 +5,7 @@ import { useI18n } from '../i18n'
 export default function Admin() {
   const [logs, setLogs] = useState([])
   const [loading, setLoading] = useState(true)
-  const { t, locale } = useI18n()
+  const { t, locale, taskTitle } = useI18n()
 
   useEffect(() => {
     fetch('/api/admin/logs')
@@ -58,7 +58,7 @@ export default function Admin() {
                       {log.user_name}
                     </td>
                     <td className="py-3 text-slate-700">
-                      {log.title}
+                      {taskTitle(log)}
                     </td>
                     <td className="py-3">
                       <span className="inline-flex items-center gap-1 text-xs font-medium bg-green-100 text-green-700 px-2 py-1 rounded-full">

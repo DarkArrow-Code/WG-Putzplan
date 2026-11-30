@@ -7,7 +7,7 @@ export default function Tasks() {
   const [isEditing, setIsEditing] = useState(null)
   const [editForm, setEditForm] = useState({})
   const [isAdding, setIsAdding] = useState(false)
-  const { t } = useI18n()
+  const { t, lang, taskTitle, taskDescription } = useI18n()
 
   const loadTasks = () => {
     fetch('/api/tasks')
@@ -46,7 +46,12 @@ export default function Tasks() {
   }
 
   const TaskForm = ({ initialData, onSave, onCancel }) => {
-    const [formData, setFormData] = useState(initialData || { title: '', description: '', type: 'weekly', default_priority: 5 })
+    const [formData, setFormData] = useState({
+      title: '', description: '', type: 'weekly', default_priority: 5,
+      ...initialData,
+      title_en: initialData?.title_en || '',
+      description_en: initialData?.description_en || ''
+    })
     
     return (
       <div className="task-form-card">
@@ -66,6 +71,25 @@ export default function Tasks() {
             <textarea 
               value={formData.description} 
               onChange={e => setFormData({...formData, description: e.target.value})}
+              className="form-input"
+              rows="2"
+            />
+          </div>
+          <div>
+            <label className="form-label">{t('tasks.fieldTitleEn')}</label>
+            <input
+              type="text"
+              value={formData.title_en}
+              onChange={e => setFormData({...formData, title_en: e.target.value})}
+              className="form-input"
+              placeholder="e.g. Clean the kitchen"
+            />
+          </div>
+          <div>
+            <label className="form-label">{t('tasks.fieldDescriptionEn')}</label>
+            <textarea
+              value={formData.description_en}
+              onChange={e => setFormData({...formData, description_en: e.target.value})}
               className="form-input"
               rows="2"
             />
@@ -133,15 +157,21 @@ export default function Tasks() {
             <div key={task.id} className="task-card group">
               <div>
                 <div className="task-card-header">
-                  <h3 className="task-card-title">{task.title}</h3>
+                  <h3 className="task-card-title">{taskTitle(task)}</h3>
                   <span className="badge-prio">
                     {t('common.prio', { n: task.default_priority })}
                   </span>
                   <span className={task.type === 'weekly' ? 'badge-type-weekly' : 'badge-type-monthly'}>
                     {task.type === 'weekly' ? t('common.weekly') : t('common.monthly')}
                   </span>
+                  {task.floor_restriction && (
+                    <span className="badge-prio">{t('tasks.bathBadge', { floor: task.floor_restriction })}</span>
+                  )}
+                  {lang === 'en' && !task.title_en && (
+                    <span className="badge-missing-translation">{t('tasks.missingEn')}</span>
+                  )}
                 </div>
-                <p className="task-card-desc">{task.description}</p>
+                <p className="task-card-desc">{taskDescription(task)}</p>
               </div>
               <div className="task-card-actions">
                 <button onClick={() => startEdit(task)} className="btn-action-edit">
