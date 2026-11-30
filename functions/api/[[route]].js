@@ -1044,6 +1044,22 @@ app.post('/admin/week/regenerate', async (c) => {
   return c.json({ success: true, created })
 })
 
+// Reset statistics: deletes the history of completed tasks from earlier weeks.
+// The current week and open (overdue) tasks are not touched.
+app.post('/admin/stats/reset', async (c) => {
+  const res = await c.env.DB.prepare("DELETE FROM weekly_assignments WHERE status = 'completed' AND week_start_date < ?")
+    .bind(getMonday(new Date())).run()
+  await logActivity(c, 'admin.stats_reset', { count: res.meta?.changes ?? null })
+  return c.json({ success: true, deleted: res.meta?.changes ?? null })
+})
+
+// Clear the activity log (a single entry about the clearing remains)
+app.post('/admin/activity/clear', async (c) => {
+  const res = await c.env.DB.prepare('DELETE FROM activity_log').run()
+  await logActivity(c, 'admin.activity_cleared', { count: res.meta?.changes ?? null })
+  return c.json({ success: true })
+})
+
 // Forgive all overdue tasks of one roommate
 app.post('/admin/overdue/clear', async (c) => {
   const db = c.env.DB

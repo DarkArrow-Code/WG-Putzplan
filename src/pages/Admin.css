@@ -51,6 +51,10 @@
     @apply inline-flex items-center gap-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 text-sm font-semibold px-4 py-2 rounded-xl transition-colors;
   }
 
+  .admin-btn-danger {
+    @apply inline-flex items-center gap-2 bg-red-50 hover:bg-red-100 disabled:opacity-50 text-red-700 text-sm font-semibold px-3 py-2 rounded-xl transition-colors;
+  }
+
   .admin-btn-link {
     @apply inline-flex items-center gap-1 text-sm font-medium text-purple-700 hover:text-purple-900 disabled:opacity-50 whitespace-nowrap;
   }

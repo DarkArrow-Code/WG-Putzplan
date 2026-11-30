@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import {
-  Shield, LogOut, RefreshCw, Trash2, CheckCircle2, RotateCcw, Plus, History, LayoutDashboard, Users, ListChecks, Eraser
+  Shield, LogOut, RefreshCw, Trash2, CheckCircle2, RotateCcw, Plus, History, LayoutDashboard, Users, ListChecks, Eraser, BarChart3
 } from 'lucide-react'
 import { adminFetch, getAdminToken, setAdminToken } from '../api'
 import { useI18n } from '../i18n'
@@ -114,7 +114,16 @@ function Overview({ onError }) {
       </div>
 
       <section className="admin-card">
-        <h2 className="admin-section-title"><Users className="w-5 h-5 text-blue-600" /> {t('adm.roommates')}</h2>
+        <div className="admin-toolbar mb-4">
+          <h2 className="admin-section-title mb-0"><Users className="w-5 h-5 text-blue-600" /> {t('adm.roommates')}</h2>
+          <button
+            onClick={() => act('/api/admin/stats/reset', { method: 'POST' }, t('adm.confirmStatsReset'))}
+            disabled={busy}
+            className="admin-btn-danger"
+          >
+            <BarChart3 className="w-4 h-4" /> {t('adm.statsReset')}
+          </button>
+        </div>
         <div className="overflow-x-auto">
           <table className="admin-table">
             <thead>
@@ -273,6 +282,17 @@ function ActivityLog({ onError }) {
     return () => clearTimeout(id)
   }, [load])
 
+  const clearLog = async () => {
+    if (!confirm(t('adm.confirmClearLog'))) return
+    try {
+      await adminFetch('/api/admin/activity/clear', { method: 'POST' })
+      setLoading(true)
+      await load()
+    } catch (err) {
+      onError(err)
+    }
+  }
+
   const fmtValue = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v))
     ? new Date(v + 'T00:00:00').toLocaleDateString(locale)
     : v
@@ -292,9 +312,14 @@ function ActivityLog({ onError }) {
     <section className="admin-card">
       <div className="admin-toolbar mb-4">
         <h2 className="admin-section-title mb-0"><History className="w-5 h-5 text-blue-600" /> {t('adm.activity')}</h2>
-        <select value={filter} onChange={e => { setLoading(true); setFilter(e.target.value) }} className="admin-select">
-          {LOG_FILTERS.map(f => <option key={f} value={f}>{t(`adm.filter.${f || 'all'}`)}</option>)}
-        </select>
+        <div className="flex gap-2 flex-wrap">
+          <select value={filter} onChange={e => { setLoading(true); setFilter(e.target.value) }} className="admin-select">
+            {LOG_FILTERS.map(f => <option key={f} value={f}>{t(`adm.filter.${f || 'all'}`)}</option>)}
+          </select>
+          <button onClick={clearLog} className="admin-btn-danger">
+            <Trash2 className="w-4 h-4" /> {t('adm.clearLog')}
+          </button>
+        </div>
       </div>
 
       {loading ? (
