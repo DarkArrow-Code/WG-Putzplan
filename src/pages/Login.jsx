@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { LogIn, UserPlus, Sparkles } from 'lucide-react'
 import { useI18n, LanguageSwitcher } from '../i18n'
+import { ThemeToggle } from '../theme'
 
 export default function Login({ setUser }) {
   const [users, setUsers] = useState([])
@@ -95,6 +96,7 @@ export default function Login({ setUser }) {
   return (
     <div className="login-container">
       <div className="login-card">
+        <ThemeToggle className="login-theme-toggle" />
         <LanguageSwitcher className="login-lang-switch" />
         <div className="login-header">
           <div className="login-icon-wrapper">

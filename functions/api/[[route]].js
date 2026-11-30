@@ -111,6 +111,14 @@ async function cleanAndIndexDatabase(db) {
         .bind(titleEn, descriptionEn, title)
     ))
 
+    // 10. Rename "Gartenarbeit" -> "Garten aufräumen" (incl. English title if none was set yet)
+    await db.prepare(`
+      UPDATE task_templates
+      SET title = 'Garten aufräumen',
+          title_en = CASE WHEN title_en IS NULL OR title_en = '' THEN 'Tidy up the garden' ELSE title_en END
+      WHERE title = 'Gartenarbeit'
+    `).run()
+
     // 9. Activity log (everything that happens) and admin sessions
     await db.prepare(`
       CREATE TABLE IF NOT EXISTS activity_log (
