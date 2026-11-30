@@ -10,6 +10,21 @@ app.onError((err, c) => {
 
 let dbCleaned = false
 
+// English texts for the default tasks from schema.sql (matched by German title, only filled if empty)
+const DEFAULT_TASK_TRANSLATIONS = [
+  ['Bad OG1 (Klo & Waschbecken)', 'Bathroom 1st floor (toilet & sink)', 'Clean the bathroom on the 1st floor (toilet and sink only).'],
+  ['Bad OG1 Spezial (inkl. Dusche & Spiegel)', 'Bathroom 1st floor deep clean (incl. shower & mirror)', 'Thoroughly clean the bathroom on the 1st floor (toilet, sink, shower and mirror).'],
+  ['Bad OG2 (Klo & Waschbecken)', 'Bathroom 2nd floor (toilet & sink)', 'Clean the bathroom on the 2nd floor (toilet and sink only).'],
+  ['Bad OG2 Spezial (inkl. Dusche & Spiegel)', 'Bathroom 2nd floor deep clean (incl. shower & mirror)', 'Thoroughly clean the bathroom on the 2nd floor (toilet, sink, shower and mirror).'],
+  ['Treppenhaus saugen', 'Vacuum the staircase', 'Vacuum the whole staircase (from the attic down to the basement).'],
+  ['Küchenoberflächen', 'Kitchen surfaces', 'Wipe down and tidy the worktops, stove and sink thoroughly.'],
+  ['Bad EG', 'Bathroom ground floor', 'Clean the guest bathroom on the ground floor (toilet, sink and mirror).'],
+  ['Kühlschrank ausräumen & wischen', 'Empty & wipe the fridge', 'Empty all fridge compartments, throw out expired food and wipe the compartments.'],
+  ['Backofen putzen', 'Clean the oven', 'Spray the oven with oven cleaner, let it soak and clean it thoroughly.'],
+  ['Abzugshaube putzen', 'Clean the extractor hood', 'Clean/wash the grease filters of the extractor hood and wipe the housing.'],
+  ['Treppenhaus wischen', 'Mop the staircase', 'Mop the staircase (from the attic down to the basement).']
+]
+
 async function cleanAndIndexDatabase(db) {
   if (dbCleaned) return
   try {
@@ -77,6 +92,24 @@ async function cleanAndIndexDatabase(db) {
         received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
       )
     `).run()
+
+    // 8. English task texts and bathroom variant (basic / special)
+    for (const col of ['title_en TEXT', 'description_en TEXT', 'bath_variant TEXT']) {
+      try {
+        await db.prepare(`ALTER TABLE task_templates ADD COLUMN ${col}`).run()
+      } catch {
+        // column already exists
+      }
+    }
+    await db.prepare(`
+      UPDATE task_templates
+      SET bath_variant = CASE WHEN title LIKE '%Spezial%' THEN 'special' ELSE 'basic' END
+      WHERE bath_variant IS NULL AND floor_restriction IN ('OG1', 'OG2')
+    `).run()
+    await db.batch(DEFAULT_TASK_TRANSLATIONS.map(([title, titleEn, descriptionEn]) =>
+      db.prepare('UPDATE task_templates SET title_en = ?, description_en = ? WHERE title = ? AND title_en IS NULL')
+        .bind(titleEn, descriptionEn, title)
+    ))
 
     dbCleaned = true
   } catch (err) {
@@ -281,6 +314,10 @@ app.post('/register', async (c) => {
     'UPDATE users SET name = ?, password_hash = ?, is_setup = 1, floor = ? WHERE id = ?'
   ).bind(name, hashedPassword, floor, placeholder.id).run()
 
+  // Overdue tasks from earlier weeks that are still attached to this slot are not passed on
+  await c.env.DB.prepare("DELETE FROM weekly_assignments WHERE user_id = ? AND status != 'completed' AND week_start_date < ?")
+    .bind(placeholder.id, getMonday(new Date())).run()
+
   const result = await c.env.DB.prepare('SELECT id, name, floor FROM users WHERE id = ?').bind(placeholder.id).first()
 
   const token = await createSession(c.env.DB, result.id)
@@ -371,11 +408,11 @@ app.get('/tasks', async (c) => {
 
 // Create a new task template
 app.post('/tasks', async (c) => {
-  const { title, description, type, default_priority, floor_restriction } = await c.req.json()
+  const { title, description, title_en, description_en, type, default_priority, floor_restriction } = await c.req.json()
   
   const insertResult = await c.env.DB.prepare(
-    'INSERT INTO task_templates (title, description, type, default_priority, floor_restriction) VALUES (?, ?, ?, ?, ?)'
-  ).bind(title, description || '', type || 'weekly', default_priority || 5, floor_restriction || null).run()
+    'INSERT INTO task_templates (title, description, title_en, description_en, type, default_priority, floor_restriction) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  ).bind(title, description || '', title_en || null, description_en || null, type || 'weekly', default_priority || 5, floor_restriction || null).run()
 
   const result = await c.env.DB.prepare('SELECT * FROM task_templates WHERE id = ?').bind(insertResult.meta.last_row_id).first()
 
@@ -385,11 +422,11 @@ app.post('/tasks', async (c) => {
 // Update a task template
 app.put('/tasks/:id', async (c) => {
   const id = c.req.param('id')
-  const { title, description, type, default_priority, floor_restriction } = await c.req.json()
+  const { title, description, title_en, description_en, type, default_priority, floor_restriction } = await c.req.json()
   
   await c.env.DB.prepare(
-    'UPDATE task_templates SET title = ?, description = ?, type = ?, default_priority = ?, floor_restriction = ? WHERE id = ?'
-  ).bind(title, description, type, default_priority, floor_restriction || null, id).run()
+    'UPDATE task_templates SET title = ?, description = ?, title_en = ?, description_en = ?, type = ?, default_priority = ?, floor_restriction = ? WHERE id = ?'
+  ).bind(title, description, title_en || null, description_en || null, type, default_priority, floor_restriction || null, id).run()
 
   const result = await c.env.DB.prepare('SELECT * FROM task_templates WHERE id = ?').bind(id).first()
 
@@ -492,13 +529,13 @@ const CARRYOVER_START_WEEK = '2026-11-30'
 // Current week + all open tasks from earlier weeks (oldest first)
 async function getAssignmentsWithCarryover(db, weekStart) {
   const { results } = await db.prepare(`
-    SELECT a.*, t.title, t.description, t.type, u.name as user_name,
+    SELECT a.*, t.title, t.description, t.title_en, t.description_en, t.type, u.name as user_name,
            CASE WHEN a.week_start_date < ? THEN 1 ELSE 0 END AS is_overdue
     FROM weekly_assignments a
     JOIN task_templates t ON a.task_id = t.id
     JOIN users u ON a.user_id = u.id
     WHERE a.week_start_date = ?
-       OR (a.status != 'completed' AND a.week_start_date < ? AND a.week_start_date >= ?)
+       OR (a.status != 'completed' AND a.week_start_date < ? AND a.week_start_date >= ? AND u.is_setup = 1)
     ORDER BY is_overdue DESC, a.week_start_date ASC, a.current_priority ASC
   `).bind(weekStart, weekStart, weekStart, CARRYOVER_START_WEEK).all()
   return results
@@ -506,11 +543,12 @@ async function getAssignmentsWithCarryover(db, weekStart) {
 
 app.post('/assignments/generate', async (c) => {
   await ensureFiveUsers(c.env.DB);
+  const db = c.env.DB;
   const weekStart = getMonday(new Date());
-  
-  // Check if already generated
-  const existing = await c.env.DB.prepare(`
-    SELECT a.*, t.title, t.description, t.type, u.name as user_name
+
+  // Already generated -> nothing to do
+  const existing = await db.prepare(`
+    SELECT a.*, t.title, t.description, t.title_en, t.description_en, t.type, u.name as user_name
     FROM weekly_assignments a
     JOIN task_templates t ON a.task_id = t.id
     JOIN users u ON a.user_id = u.id
@@ -521,154 +559,137 @@ app.post('/assignments/generate', async (c) => {
     return c.json(existing.results);
   }
 
-  const { results: users } = await c.env.DB.prepare('SELECT id, name, floor FROM users').all();
-  const { results: tasks } = await c.env.DB.prepare('SELECT * FROM task_templates').all();
+  // Only registered roommates get tasks – free placeholder slots must not collect work
+  const { results: users } = await db.prepare('SELECT id, name, floor FROM users WHERE is_setup = 1').all();
+  const { results: tasks } = await db.prepare('SELECT * FROM task_templates').all();
 
-  let monday = new Date(weekStart);
-  let sunday = new Date(monday);
-  sunday.setDate(monday.getDate() + 6);
+  const monday = new Date(weekStart + 'T00:00:00Z');
+  const sunday = new Date(monday);
+  sunday.setUTCDate(monday.getUTCDate() + 6);
   const weekEndStr = sunday.toISOString().split('T')[0];
 
-  const { results: absences } = await c.env.DB.prepare('SELECT * FROM absences WHERE start_date <= ? AND end_date >= ?').bind(weekEndStr, weekStart).all();
+  const { results: absences } = await db.prepare('SELECT * FROM absences WHERE start_date <= ? AND end_date >= ?').bind(weekEndStr, weekStart).all();
 
-  // Exclude users who are absent for 3 or more days this week
-  let availableUsers = users.map(u => ({ id: u.id, name: u.name, floor: u.floor }));
+  // Absent days per user in this week (several entries are combined, overlaps counted once)
+  const absentDays = new Map();
   for (const abs of absences) {
-    const start = new Date(Math.max(new Date(abs.start_date).getTime(), new Date(weekStart).getTime()));
-    const end = new Date(Math.min(new Date(abs.end_date).getTime(), new Date(weekEndStr).getTime()));
-    const days = Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1;
-    if (days >= 3) {
-      availableUsers = availableUsers.filter(u => u.id !== abs.user_id);
+    const days = absentDays.get(abs.user_id) || new Set();
+    const from = abs.start_date > weekStart ? abs.start_date : weekStart;
+    const to = abs.end_date < weekEndStr ? abs.end_date : weekEndStr;
+    for (let d = new Date(from + 'T00:00:00Z'); d.toISOString().slice(0, 10) <= to; d.setUTCDate(d.getUTCDate() + 1)) {
+      days.add(d.toISOString().slice(0, 10));
     }
+    absentDays.set(abs.user_id, days);
   }
 
-  const weekNum = Math.floor(new Date(weekStart).getTime() / (7 * 24 * 60 * 60 * 1000));
-  const assignments = [];
-  const assignedUserIds = new Set();
+  // Users absent 3 or more days this week are skipped
+  const availableUsers = users
+    .filter(u => (absentDays.get(u.id)?.size || 0) < 3)
+    .sort((a, b) => a.id - b.id);
 
-  // Helper function to safely insert assignment and retrieve it
-  const addAssignment = async (taskId, userId, priority) => {
+  const weekNum = Math.floor(monday.getTime() / (7 * 24 * 60 * 60 * 1000));
+  const assignedUserIds = new Set();
+  const handledTaskIds = new Set();
+
+  const addAssignment = async (task, userId) => {
+    handledTaskIds.add(task.id);
     try {
-      const insertResult = await c.env.DB.prepare(
+      await db.prepare(
         'INSERT INTO weekly_assignments (task_id, user_id, week_start_date, current_priority) VALUES (?, ?, ?, ?)'
-      ).bind(taskId, userId, weekStart, priority).run();
-      
-      const result = await c.env.DB.prepare(`
-        SELECT a.*, t.title, t.description, t.type, u.name as user_name
-        FROM weekly_assignments a
-        JOIN task_templates t ON a.task_id = t.id
-        JOIN users u ON a.user_id = u.id
-        WHERE a.id = ?
-      `).bind(insertResult.meta.last_row_id).first();
-      
-      assignments.push(result);
+      ).bind(task.id, userId, weekStart, task.default_priority).run();
       assignedUserIds.add(userId);
     } catch (err) {
       if (err.message && err.message.includes('UNIQUE')) {
-        console.log(`Assignment for task ${taskId} already exists for week ${weekStart}. Skipping.`);
+        console.log(`Assignment for task ${task.id} already exists for week ${weekStart}. Skipping.`);
       } else {
         throw err;
       }
     }
   };
 
-  // 1. OG2 Bathroom Task (2 residents) - Perfect 4-week cycle to alternate bathroom and shower duty fairly
+  // Bathroom tasks of a floor: "basic" (toilet & sink) and "special" (incl. shower & mirror).
+  // Identified by floor + bath_variant instead of the (editable / translatable) title.
+  const bathTasks = (floor) => {
+    const own = tasks.filter(t => t.type === 'weekly' && t.floor_restriction === floor).sort((a, b) => a.id - b.id);
+    const special = own.find(t => t.bath_variant === 'special');
+    const basic = own.find(t => t.bath_variant !== 'special');
+    return { basic: basic || special, special: special || basic, all: own };
+  };
+
+  // 1. OG2 bathroom (2 residents): 4-week cycle so both alternate between basic and special
+  const og2 = bathTasks('OG2');
+  og2.all.forEach(t => handledTaskIds.add(t.id));
   const og2Users = availableUsers.filter(u => u.floor === 'OG2');
-  og2Users.sort((a, b) => a.id - b.id);
-  
-  if (og2Users.length > 0) {
-    let selectedUser = null;
-    let taskTitle = '';
-    
-    if (og2Users.length === 2) {
-      const index = weekNum % 4;
-      if (index === 0) {
-        selectedUser = og2Users[0];
-        taskTitle = 'Bad OG2 Spezial (inkl. Dusche & Spiegel)';
-      } else if (index === 1) {
-        selectedUser = og2Users[1];
-        taskTitle = 'Bad OG2 (Klo & Waschbecken)';
-      } else if (index === 2) {
-        selectedUser = og2Users[1];
-        taskTitle = 'Bad OG2 Spezial (inkl. Dusche & Spiegel)';
-      } else {
-        selectedUser = og2Users[0];
-        taskTitle = 'Bad OG2 (Klo & Waschbecken)';
-      }
+  if (og2Users.length > 0 && og2.basic) {
+    let selectedUser;
+    let task;
+    if (og2Users.length >= 2) {
+      const cycle = [
+        [0, og2.special],
+        [1, og2.basic],
+        [1, og2.special],
+        [0, og2.basic]
+      ][weekNum % 4];
+      selectedUser = og2Users[cycle[0]];
+      task = cycle[1];
     } else {
-      // Only 1 OG2 resident is available this week (e.g. other is absent)
+      // Only one OG2 resident available this week
       selectedUser = og2Users[0];
-      // Alternate task type for the remaining user
-      taskTitle = (weekNum % 2 === 0)
-        ? 'Bad OG2 Spezial (inkl. Dusche & Spiegel)'
-        : 'Bad OG2 (Klo & Waschbecken)';
+      task = weekNum % 2 === 0 ? og2.special : og2.basic;
     }
-
-    const task = tasks.find(t => t.title === taskTitle);
-    if (task && selectedUser) {
-      await addAssignment(task.id, selectedUser.id, task.default_priority);
-    }
+    await addAssignment(task, selectedUser.id);
   }
 
-  // 2. OG1 Bathroom Task (3 residents) - Rotate among OG1 residents, alternating shower specialty every 2 weeks
+  // 2. OG1 bathroom (3 residents): rotate the person weekly, special cleaning every 2nd week
+  const og1 = bathTasks('OG1');
+  og1.all.forEach(t => handledTaskIds.add(t.id));
   const og1Users = availableUsers.filter(u => u.floor === 'OG1');
-  og1Users.sort((a, b) => a.id - b.id);
-
-  if (og1Users.length > 0) {
+  if (og1Users.length > 0 && og1.basic) {
     const selectedUser = og1Users[weekNum % og1Users.length];
-    const isShowerWeek = (weekNum % 2 === 0);
-    const taskTitle = isShowerWeek 
-      ? 'Bad OG1 Spezial (inkl. Dusche & Spiegel)' 
-      : 'Bad OG1 (Klo & Waschbecken)';
-
-    const task = tasks.find(t => t.title === taskTitle);
-    if (task && selectedUser) {
-      await addAssignment(task.id, selectedUser.id, task.default_priority);
-    }
+    const task = weekNum % 2 === 0 ? og1.special : og1.basic;
+    await addAssignment(task, selectedUser.id);
   }
 
-  // 3. General weekly tasks (Priority 2) - Assigned to remaining users who don't have bathroom duty
+  // 3. All other weekly tasks go to the users without bathroom duty, one each.
+  //    If there are more tasks than people, the least important ones are dropped this week.
   const remainingUsers = availableUsers.filter(u => !assignedUserIds.has(u.id));
-  remainingUsers.sort((a, b) => a.id - b.id);
+  const generalWeeklyTasks = tasks
+    .filter(t => t.type === 'weekly' && !handledTaskIds.has(t.id))
+    .sort((a, b) => a.default_priority - b.default_priority || a.id - b.id);
 
-  const generalWeeklyTasks = tasks.filter(t => t.type === 'weekly' && t.default_priority === 2);
-  generalWeeklyTasks.sort((a, b) => a.id - b.id);
-
-  if (remainingUsers.length > 0) {
-    for (let i = 0; i < generalWeeklyTasks.length; i++) {
-      if (i >= remainingUsers.length) break;
-      
-      const task = generalWeeklyTasks[i];
-      // Rotate who gets which general task
-      const selectedUser = remainingUsers[(weekNum + i) % remainingUsers.length];
-      await addAssignment(task.id, selectedUser.id, task.default_priority);
-    }
+  let chosenTasks = generalWeeklyTasks;
+  if (generalWeeklyTasks.length > remainingUsers.length) {
+    // Not enough people: keep the more important tasks. Among equally important ones,
+    // rotate weekly which ones are dropped, so the same task is not skipped every week.
+    const slots = remainingUsers.length;
+    const cutPriority = slots > 0 ? generalWeeklyTasks[slots - 1].default_priority : -Infinity;
+    const higher = generalWeeklyTasks.filter(t => t.default_priority < cutPriority);
+    const tier = generalWeeklyTasks.filter(t => t.default_priority === cutPriority);
+    const rotatedTier = tier.map((_, i) => tier[(i + weekNum) % tier.length]);
+    chosenTasks = higher.concat(rotatedTier).slice(0, slots);
   }
 
-  // 4. Monthly tasks (Priority 3) - Exactly 1 monthly task active per week of the month, rotating among all residents
-  const date = new Date(weekStart);
-  const day = date.getDate();
-  const weekOfMonth = Math.ceil(day / 7); // 1, 2, 3, 4, 5
-
-  if (weekOfMonth >= 1 && weekOfMonth <= 4 && availableUsers.length > 0) {
-    const monthlyTasks = tasks.filter(t => t.type === 'monthly');
-    monthlyTasks.sort((a, b) => a.id - b.id);
-
-    const taskIndex = weekOfMonth - 1;
-    if (taskIndex < monthlyTasks.length) {
-      const task = monthlyTasks[taskIndex];
-      
-      // Rotate monthly workload across all available residents
-      availableUsers.sort((a, b) => a.id - b.id);
-      const selectedUser = availableUsers[(weekNum + weekOfMonth) % availableUsers.length];
-
-      await addAssignment(task.id, selectedUser.id, task.default_priority);
-    }
+  for (let i = 0; i < chosenTasks.length; i++) {
+    const selectedUser = remainingUsers[(weekNum + i) % remainingUsers.length];
+    await addAssignment(chosenTasks[i], selectedUser.id);
   }
 
-  // Query and return the final assignments for this week from the DB
-  const { results: finalAssignments } = await c.env.DB.prepare(`
-    SELECT a.*, t.title, t.description, t.type, u.name as user_name
+  // 4. Monthly tasks: one per week in weeks 1-4 of the month (by the Monday's date).
+  //    A running counter rotates both the task and the person evenly across months.
+  const dayOfMonth = monday.getUTCDate();
+  const weekOfMonth = Math.ceil(dayOfMonth / 7);
+  const monthlyTasks = tasks.filter(t => t.type === 'monthly').sort((a, b) => a.id - b.id);
+
+  if (weekOfMonth <= 4 && monthlyTasks.length > 0 && availableUsers.length > 0) {
+    const monthIndex = monday.getUTCFullYear() * 12 + monday.getUTCMonth();
+    const counter = monthIndex * 4 + (weekOfMonth - 1);
+    const task = monthlyTasks[counter % monthlyTasks.length];
+    const selectedUser = availableUsers[counter % availableUsers.length];
+    await addAssignment(task, selectedUser.id);
+  }
+
+  const { results: finalAssignments } = await db.prepare(`
+    SELECT a.*, t.title, t.description, t.title_en, t.description_en, t.type, u.name as user_name
     FROM weekly_assignments a
     JOIN task_templates t ON a.task_id = t.id
     JOIN users u ON a.user_id = u.id
@@ -693,7 +714,7 @@ app.post('/assignments/:id/complete', async (c) => {
 
 app.get('/admin/logs', async (c) => {
   const { results } = await c.env.DB.prepare(`
-    SELECT a.*, t.title, u.name as user_name
+    SELECT a.*, t.title, t.title_en, u.name as user_name
     FROM weekly_assignments a
     JOIN task_templates t ON a.task_id = t.id
     JOIN users u ON a.user_id = u.id
@@ -709,11 +730,11 @@ app.post('/assignments/reassign', async (c) => {
   const weekStart = getMonday(new Date());
 
   // 1. Find user's current task
-  const userTask = await c.env.DB.prepare('SELECT * FROM weekly_assignments WHERE user_id = ? AND week_start_date = ? AND status != "completed"').bind(user_id, weekStart).first();
+  const userTask = await c.env.DB.prepare("SELECT * FROM weekly_assignments WHERE user_id = ? AND week_start_date = ? AND status != 'completed'").bind(user_id, weekStart).first();
   if (!userTask) return c.json({ error: 'No task to reassign' }, 400);
 
   // 2. Find all other pending tasks this week
-  const { results: otherTasks } = await c.env.DB.prepare('SELECT * FROM weekly_assignments WHERE user_id != ? AND week_start_date = ? AND status != "completed" ORDER BY current_priority DESC').bind(user_id, weekStart).all();
+  const { results: otherTasks } = await c.env.DB.prepare("SELECT * FROM weekly_assignments WHERE user_id != ? AND week_start_date = ? AND status != 'completed' ORDER BY current_priority DESC").bind(user_id, weekStart).all();
   
   if (otherTasks.length > 0) {
     const lowestPrioTask = otherTasks[0];
@@ -722,16 +743,16 @@ app.post('/assignments/reassign', async (c) => {
     if (userTask.current_priority <= lowestPrioTask.current_priority) {
       await c.env.DB.prepare('UPDATE weekly_assignments SET user_id = ? WHERE id = ?').bind(lowestPrioTask.user_id, userTask.id).run();
       await c.env.DB.prepare('DELETE FROM weekly_assignments WHERE id = ?').bind(lowestPrioTask.id).run();
-      await c.env.DB.prepare('UPDATE task_templates SET default_priority = 1 WHERE id = ?').bind(lowestPrioTask.task_id).run();
       
       return c.json({ success: true, message: 'Reassigned successfully' });
     }
   }
 
+  // Note: task templates are not changed here. Earlier versions set default_priority = 1
+  // permanently, which pulled the task out of the normal weekly rotation for good.
   await c.env.DB.prepare('DELETE FROM weekly_assignments WHERE id = ?').bind(userTask.id).run();
-  await c.env.DB.prepare('UPDATE task_templates SET default_priority = 1 WHERE id = ?').bind(userTask.task_id).run();
 
-  return c.json({ success: true, message: 'Task dropped and priority increased' });
+  return c.json({ success: true, message: 'Task dropped' });
 })
 
 export const onRequest = handle(app)

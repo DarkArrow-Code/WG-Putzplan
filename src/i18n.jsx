@@ -85,6 +85,10 @@ const TRANSLATIONS = {
     'tasks.fieldDescription': 'Beschreibung',
     'tasks.fieldType': 'Typ',
     'tasks.fieldPriority': 'Priorität (1 = Sehr wichtig)',
+    'tasks.fieldTitleEn': 'Titel (Englisch, optional)',
+    'tasks.fieldDescriptionEn': 'Beschreibung (Englisch, optional)',
+    'tasks.missingEn': 'Keine englische Übersetzung',
+    'tasks.bathBadge': 'Bad {floor}',
 
     // Absences
     'abs.title': 'Abwesenheiten',
@@ -220,6 +224,10 @@ const TRANSLATIONS = {
     'tasks.fieldDescription': 'Description',
     'tasks.fieldType': 'Type',
     'tasks.fieldPriority': 'Priority (1 = very important)',
+    'tasks.fieldTitleEn': 'Title (English, optional)',
+    'tasks.fieldDescriptionEn': 'Description (English, optional)',
+    'tasks.missingEn': 'No English translation',
+    'tasks.bathBadge': 'Bathroom {floor}',
 
     'abs.title': 'Absences',
     'abs.subtitle': "Enter when you won't be at the flat.",
@@ -338,7 +346,11 @@ export function LanguageProvider({ children }) {
     return key ? t(key) : message
   }, [t])
 
-  const value = { lang, setLang, t, tError, locale: LANGUAGES[lang].locale }
+  // Task texts come from the database: use the English version if there is one
+  const taskTitle = useCallback((task) => (lang === 'en' && task?.title_en) || task?.title || '', [lang])
+  const taskDescription = useCallback((task) => (lang === 'en' && task?.description_en) || task?.description || '', [lang])
+
+  const value = { lang, setLang, t, tError, taskTitle, taskDescription, locale: LANGUAGES[lang].locale }
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>
 }
 

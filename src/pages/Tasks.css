@@ -83,6 +83,10 @@
     @apply px-2 py-0.5 text-xs font-medium bg-slate-100 text-slate-600 rounded-full;
   }
 
+  .badge-missing-translation {
+    @apply px-2 py-0.5 text-xs font-medium bg-amber-100 text-amber-700 rounded-full;
+  }
+
   .badge-type-weekly {
     @apply px-2 py-0.5 text-xs font-medium rounded-full bg-blue-50 text-blue-600;
   }

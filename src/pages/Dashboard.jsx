@@ -5,7 +5,7 @@ import { useI18n } from '../i18n'
 export default function Dashboard({ user, setUser }) {
   const [assignments, setAssignments] = useState([])
   const [isLoading, setIsLoading] = useState(true)
-  const { t, locale } = useI18n()
+  const { t, locale, taskTitle, taskDescription } = useI18n()
 
   const loadAssignments = async () => {
     setIsLoading(true)
@@ -103,9 +103,9 @@ export default function Dashboard({ user, setUser }) {
                         {assignment.type === 'monthly' ? t('common.monthlyTask') : t('common.prio', { n: assignment.current_priority })}
                         {assignment.is_overdue ? <span className="hero-overdue-tag">{overdueLabel(assignment)}</span> : null}
                       </div>
-                      <h3 className="hero-task-title">{assignment.title}</h3>
+                      <h3 className="hero-task-title">{taskTitle(assignment)}</h3>
                       <p className="hero-task-desc">
-                        {assignment.description}
+                        {taskDescription(assignment)}
                       </p>
                       
                       <div className="hero-actions">
@@ -144,7 +144,7 @@ export default function Dashboard({ user, setUser }) {
                         {task.type === 'monthly' && <span className="monthly-badge ml-2">{t('common.monthly')}</span>}
                         {task.is_overdue ? <span className="overdue-badge ml-2">{overdueLabel(task)}</span> : null}
                       </p>
-                      <p className="other-task-title">{task.title} <span className="other-task-prio">({task.type === 'monthly' ? t('common.monthlyTask') : t('common.prio', { n: task.current_priority })})</span></p>
+                      <p className="other-task-title">{taskTitle(task)} <span className="other-task-prio">({task.type === 'monthly' ? t('common.monthlyTask') : t('common.prio', { n: task.current_priority })})</span></p>
                     </div>
                     {task.status === 'completed' ? (
                       <div className="status-icon-completed">
