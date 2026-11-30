@@ -20,6 +20,8 @@ const TRANSLATIONS = {
     'nav.roommates': 'Mitbewohner',
     'nav.logout': 'Logout',
     'lang.switch': 'Sprache wechseln',
+    'theme.toDark': 'Dunkelmodus',
+    'theme.toLight': 'Hellmodus',
 
     // Common
     'common.you': 'Du',
@@ -234,6 +236,8 @@ const TRANSLATIONS = {
     'nav.roommates': 'Flatmates',
     'nav.logout': 'Logout',
     'lang.switch': 'Change language',
+    'theme.toDark': 'Dark mode',
+    'theme.toLight': 'Light mode',
 
     'common.you': 'You',
     'common.done': 'Done',

@@ -9,6 +9,7 @@ import MailCode from './pages/MailCode'
 import Roommates from './pages/Roommates'
 import { getToken, clearSession } from './api'
 import { useI18n, LanguageSwitcher } from './i18n'
+import { ThemeToggle } from './theme'
 
 function Navigation({ user, onLogout }) {
   const location = useLocation()
@@ -30,6 +31,7 @@ function Navigation({ user, onLogout }) {
           </div>
         </div>
         <div className="nav-actions">
+          <ThemeToggle />
           <LanguageSwitcher />
           <button onClick={onLogout} className="nav-logout">{t('nav.logout')}</button>
         </div>
