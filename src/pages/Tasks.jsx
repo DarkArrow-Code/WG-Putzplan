@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Plus, Trash2, Edit2, Save, X } from 'lucide-react'
 import { useI18n } from '../i18n'
+import { authFetch } from '../api'
 
 export default function Tasks() {
   const [tasks, setTasks] = useState([])
@@ -10,7 +11,7 @@ export default function Tasks() {
   const { t, lang, taskTitle, taskDescription } = useI18n()
 
   const loadTasks = () => {
-    fetch('/api/tasks')
+    authFetch('/api/tasks')
       .then(res => res.json())
       .then(data => setTasks(data))
   }
@@ -23,7 +24,7 @@ export default function Tasks() {
     const url = id ? `/api/tasks/${id}` : '/api/tasks'
     const method = id ? 'PUT' : 'POST'
     
-    await fetch(url, {
+    await authFetch(url, {
       method,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data)
@@ -36,7 +37,7 @@ export default function Tasks() {
 
   const handleDelete = async (id) => {
     if(!confirm(t('tasks.confirmDelete'))) return
-    await fetch(`/api/tasks/${id}`, { method: 'DELETE' })
+    await authFetch(`/api/tasks/${id}`, { method: 'DELETE' })
     loadTasks()
   }
 

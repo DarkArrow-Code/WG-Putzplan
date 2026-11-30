@@ -74,4 +74,12 @@
   .login-toggle-btn {
     @apply text-sm text-blue-400 hover:text-blue-300 transition-colors;
   }
+
+  .login-admin-link-wrapper {
+    @apply mt-4 text-center;
+  }
+
+  .login-admin-link {
+    @apply text-xs text-white/40 hover:text-white/80 transition-colors;
+  }
 }

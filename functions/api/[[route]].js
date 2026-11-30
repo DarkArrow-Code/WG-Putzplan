@@ -111,6 +111,24 @@ async function cleanAndIndexDatabase(db) {
         .bind(titleEn, descriptionEn, title)
     ))
 
+    // 9. Activity log (everything that happens) and admin sessions
+    await db.prepare(`
+      CREATE TABLE IF NOT EXISTS activity_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        actor TEXT,
+        action TEXT NOT NULL,
+        details TEXT
+      )
+    `).run()
+    await db.prepare('CREATE INDEX IF NOT EXISTS idx_activity_log_created ON activity_log (created_at)').run()
+    await db.prepare(`
+      CREATE TABLE IF NOT EXISTS admin_sessions (
+        token_hash TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )
+    `).run()
+
     dbCleaned = true
   } catch (err) {
     console.error('Failed to clean database or create unique index:', err)
@@ -128,6 +146,54 @@ app.use('*', async (c, next) => {
   await cleanAndIndexDatabase(c.env.DB)
   await next()
 })
+
+// --- Activity tracking ---
+
+// Optional: find out who sends the request (logged-in roommate and/or admin), never blocks
+app.use('*', async (c, next) => {
+  const header = c.req.header('Authorization') || ''
+  const token = header.startsWith('Bearer ') ? header.slice(7) : ''
+  if (token) {
+    const session = await c.env.DB.prepare(`
+      SELECT s.user_id, u.name FROM sessions s
+      JOIN users u ON u.id = s.user_id
+      WHERE s.token_hash = ? AND s.created_at > datetime('now', '-90 days')
+    `).bind(await sha256(token)).first()
+    if (session) c.set('actor', session)
+  }
+  const adminToken = c.req.header('X-Admin-Token') || ''
+  if (adminToken) {
+    const adminSession = await c.env.DB.prepare(
+      `SELECT token_hash FROM admin_sessions WHERE token_hash = ? AND created_at > datetime('now', '-${ADMIN_SESSION_HOURS} hours')`
+    ).bind(await sha256(adminToken)).first()
+    if (adminSession) c.set('isAdmin', true)
+  }
+  await next()
+})
+
+// Write an entry to the activity log. Logging must never break the actual request.
+async function logActivity(c, action, details = {}, actor) {
+  try {
+    const who = actor || (c.get('isAdmin') && c.req.path.startsWith('/api/admin') ? 'Admin' : c.get('actor')?.name) || null
+    await c.env.DB.prepare('INSERT INTO activity_log (actor, action, details) VALUES (?, ?, ?)')
+      .bind(who, action, JSON.stringify(details)).run()
+  } catch (err) {
+    console.error('Failed to write activity log', err)
+  }
+}
+
+// Title (de/en), assignee and week of an assignment – for log entries
+async function assignmentInfo(db, id) {
+  return db.prepare(`
+    SELECT a.id, a.user_id, a.task_id, a.week_start_date, a.status, t.title, t.title_en, u.name AS user_name
+    FROM weekly_assignments a
+    JOIN task_templates t ON a.task_id = t.id
+    JOIN users u ON a.user_id = u.id
+    WHERE a.id = ?
+  `).bind(id).first()
+}
+
+const ADMIN_SESSION_HOURS = 12
 
 // Secure SHA-256 hashing using native Web Crypto API
 async function sha256(message) {
@@ -250,6 +316,7 @@ app.post('/login', async (c) => {
   
   const user = await c.env.DB.prepare('SELECT * FROM users WHERE name = ?').bind(name).first()
   if (!user) {
+    await logActivity(c, 'user.login_failed', { name }, name || '?')
     return c.json({ error: 'User not found' }, 404)
   }
 
@@ -261,14 +328,17 @@ app.post('/login', async (c) => {
       .bind(hashedPassword, user.id).run()
     
     const token = await createSession(c.env.DB, user.id)
+    await logActivity(c, 'user.login', {}, user.name)
     return c.json({ message: 'Password set successfully', token, user: { id: user.id, name: user.name, floor: user.floor } })
   }
 
   if (user.password_hash !== hashedPassword) {
+    await logActivity(c, 'user.login_failed', { name: user.name }, user.name)
     return c.json({ error: 'Ungültiges Passwort' }, 401)
   }
 
   const token = await createSession(c.env.DB, user.id)
+  await logActivity(c, 'user.login', {}, user.name)
   return c.json({ message: 'Login successful', token, user: { id: user.id, name: user.name, floor: user.floor } })
 })
 
@@ -321,6 +391,7 @@ app.post('/register', async (c) => {
   const result = await c.env.DB.prepare('SELECT id, name, floor FROM users WHERE id = ?').bind(placeholder.id).first()
 
   const token = await createSession(c.env.DB, result.id)
+  await logActivity(c, 'user.register', { floor: result.floor }, result.name)
   return c.json({ message: 'Registered successfully', token, user: { id: result.id, name: result.name, floor: result.floor } })
 })
 
@@ -328,6 +399,7 @@ app.post('/logout', async (c) => {
   const header = c.req.header('Authorization') || ''
   const token = header.startsWith('Bearer ') ? header.slice(7) : ''
   if (token) {
+    await logActivity(c, 'user.logout')
     await c.env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha256(token)).run()
   }
   return c.json({ success: true })
@@ -362,6 +434,7 @@ app.delete('/users/:id', requireAuth, async (c) => {
   ])
 
   const self = c.get('sessionUser')
+  await logActivity(c, 'user.removed', { name: user.name, self: self.user_id === id })
   return c.json({ success: true, removedName: user.name, wasSelf: self.user_id === id })
 })
 
@@ -415,6 +488,7 @@ app.post('/tasks', async (c) => {
   ).bind(title, description || '', title_en || null, description_en || null, type || 'weekly', default_priority || 5, floor_restriction || null).run()
 
   const result = await c.env.DB.prepare('SELECT * FROM task_templates WHERE id = ?').bind(insertResult.meta.last_row_id).first()
+  await logActivity(c, 'task.created', { task: result.title, task_en: result.title_en })
 
   return c.json(result, 201)
 })
@@ -429,6 +503,7 @@ app.put('/tasks/:id', async (c) => {
   ).bind(title, description, title_en || null, description_en || null, type, default_priority, floor_restriction || null, id).run()
 
   const result = await c.env.DB.prepare('SELECT * FROM task_templates WHERE id = ?').bind(id).first()
+  if (result) await logActivity(c, 'task.updated', { task: result.title, task_en: result.title_en, priority: result.default_priority, type: result.type })
 
   return c.json(result)
 })
@@ -436,6 +511,8 @@ app.put('/tasks/:id', async (c) => {
 // Delete a task template
 app.delete('/tasks/:id', async (c) => {
   const id = c.req.param('id')
+  const template = await c.env.DB.prepare('SELECT title, title_en FROM task_templates WHERE id = ?').bind(id).first()
+  if (template) await logActivity(c, 'task.deleted', { task: template.title, task_en: template.title_en })
   // First delete any weekly assignments referencing this task to avoid foreign key constraints
   await c.env.DB.prepare('DELETE FROM weekly_assignments WHERE task_id = ?').bind(id).run()
   // Then delete the task template
@@ -489,6 +566,7 @@ app.post('/absences', async (c) => {
     JOIN users u ON a.user_id = u.id
     WHERE a.id = ?
   `).bind(insertResult.meta.last_row_id).first()
+  await logActivity(c, 'absence.created', { name: result?.user_name, from: start_date, to: end_date })
 
   return c.json(result, 201)
 })
@@ -496,6 +574,10 @@ app.post('/absences', async (c) => {
 // Delete an absence
 app.delete('/absences/:id', async (c) => {
   const id = c.req.param('id')
+  const abs = await c.env.DB.prepare(`
+    SELECT a.start_date, a.end_date, u.name FROM absences a JOIN users u ON u.id = a.user_id WHERE a.id = ?
+  `).bind(id).first()
+  if (abs) await logActivity(c, 'absence.deleted', { name: abs.name, from: abs.start_date, to: abs.end_date })
   await c.env.DB.prepare('DELETE FROM absences WHERE id = ?').bind(id).run()
   return c.json({ success: true })
 })
@@ -541,27 +623,20 @@ async function getAssignmentsWithCarryover(db, weekStart) {
   return results
 }
 
-app.post('/assignments/generate', async (c) => {
-  await ensureFiveUsers(c.env.DB);
-  const db = c.env.DB;
-  const weekStart = getMonday(new Date());
+const ASSIGNMENT_SELECT = `
+  SELECT a.*, t.title, t.description, t.title_en, t.description_en, t.type, u.name as user_name
+  FROM weekly_assignments a
+  JOIN task_templates t ON a.task_id = t.id
+  JOIN users u ON a.user_id = u.id
+`
 
-  // Already generated -> nothing to do
-  const existing = await db.prepare(`
-    SELECT a.*, t.title, t.description, t.title_en, t.description_en, t.type, u.name as user_name
-    FROM weekly_assignments a
-    JOIN task_templates t ON a.task_id = t.id
-    JOIN users u ON a.user_id = u.id
-    WHERE a.week_start_date = ?
-    ORDER BY a.current_priority ASC
-  `).bind(weekStart).all();
-  if (existing.results.length > 0) {
-    return c.json(existing.results);
-  }
-
+// Distributes the tasks of a week. Returns the number of new assignments.
+// excludeTaskIds: tasks that must not be assigned again (e.g. already completed this week)
+async function generateWeek(db, weekStart, excludeTaskIds = new Set()) {
   // Only registered roommates get tasks – free placeholder slots must not collect work
   const { results: users } = await db.prepare('SELECT id, name, floor FROM users WHERE is_setup = 1').all();
-  const { results: tasks } = await db.prepare('SELECT * FROM task_templates').all();
+  const { results: allTasks } = await db.prepare('SELECT * FROM task_templates').all();
+  const tasks = allTasks.filter(t => !excludeTaskIds.has(t.id));
 
   const monday = new Date(weekStart + 'T00:00:00Z');
   const sunday = new Date(monday);
@@ -590,6 +665,7 @@ app.post('/assignments/generate', async (c) => {
   const weekNum = Math.floor(monday.getTime() / (7 * 24 * 60 * 60 * 1000));
   const assignedUserIds = new Set();
   const handledTaskIds = new Set();
+  let created = 0;
 
   const addAssignment = async (task, userId) => {
     handledTaskIds.add(task.id);
@@ -598,6 +674,7 @@ app.post('/assignments/generate', async (c) => {
         'INSERT INTO weekly_assignments (task_id, user_id, week_start_date, current_priority) VALUES (?, ?, ?, ?)'
       ).bind(task.id, userId, weekStart, task.default_priority).run();
       assignedUserIds.add(userId);
+      created++;
     } catch (err) {
       if (err.message && err.message.includes('UNIQUE')) {
         console.log(`Assignment for task ${task.id} already exists for week ${weekStart}. Skipping.`);
@@ -688,15 +765,24 @@ app.post('/assignments/generate', async (c) => {
     await addAssignment(task, selectedUser.id);
   }
 
-  const { results: finalAssignments } = await db.prepare(`
-    SELECT a.*, t.title, t.description, t.title_en, t.description_en, t.type, u.name as user_name
-    FROM weekly_assignments a
-    JOIN task_templates t ON a.task_id = t.id
-    JOIN users u ON a.user_id = u.id
-    WHERE a.week_start_date = ?
-    ORDER BY a.current_priority ASC
-  `).bind(weekStart).all();
+  return created;
+}
 
+app.post('/assignments/generate', async (c) => {
+  await ensureFiveUsers(c.env.DB);
+  const db = c.env.DB;
+  const weekStart = getMonday(new Date());
+
+  // Already generated -> nothing to do
+  const existing = await db.prepare(ASSIGNMENT_SELECT + ' WHERE a.week_start_date = ? ORDER BY a.current_priority ASC').bind(weekStart).all();
+  if (existing.results.length > 0) {
+    return c.json(existing.results);
+  }
+
+  const created = await generateWeek(db, weekStart);
+  if (created > 0) await logActivity(c, 'week.generated', { week: weekStart, count: created }, 'System');
+
+  const { results: finalAssignments } = await db.prepare(ASSIGNMENT_SELECT + ' WHERE a.week_start_date = ? ORDER BY a.current_priority ASC').bind(weekStart).all();
   return c.json(finalAssignments, 201);
 })
 
@@ -708,21 +794,12 @@ app.get('/assignments', async (c) => {
 
 app.post('/assignments/:id/complete', async (c) => {
   const id = c.req.param('id');
+  const info = await assignmentInfo(c.env.DB, id);
   await c.env.DB.prepare("UPDATE weekly_assignments SET status = 'completed', completed_at = CURRENT_TIMESTAMP WHERE id = ?").bind(id).run();
+  if (info && info.status !== 'completed') {
+    await logActivity(c, 'assignment.completed', { task: info.title, task_en: info.title_en, assignee: info.user_name, week: info.week_start_date });
+  }
   return c.json({ success: true });
-})
-
-app.get('/admin/logs', async (c) => {
-  const { results } = await c.env.DB.prepare(`
-    SELECT a.*, t.title, t.title_en, u.name as user_name
-    FROM weekly_assignments a
-    JOIN task_templates t ON a.task_id = t.id
-    JOIN users u ON a.user_id = u.id
-    WHERE a.status = 'completed' AND a.completed_at IS NOT NULL
-    ORDER BY a.completed_at DESC
-    LIMIT 50
-  `).all();
-  return c.json(results);
 })
 
 app.post('/assignments/reassign', async (c) => {
@@ -741,6 +818,12 @@ app.post('/assignments/reassign', async (c) => {
     
     // Check if the user's task is MORE important than the lowest prio task
     if (userTask.current_priority <= lowestPrioTask.current_priority) {
+      const mine = await assignmentInfo(c.env.DB, userTask.id);
+      const dropped = await assignmentInfo(c.env.DB, lowestPrioTask.id);
+      await logActivity(c, 'assignment.handed_over', {
+        name: mine?.user_name, task: mine?.title, task_en: mine?.title_en,
+        to: dropped?.user_name, dropped: dropped?.title, dropped_en: dropped?.title_en
+      }, mine?.user_name);
       await c.env.DB.prepare('UPDATE weekly_assignments SET user_id = ? WHERE id = ?').bind(lowestPrioTask.user_id, userTask.id).run();
       await c.env.DB.prepare('DELETE FROM weekly_assignments WHERE id = ?').bind(lowestPrioTask.id).run();
       
@@ -750,9 +833,219 @@ app.post('/assignments/reassign', async (c) => {
 
   // Note: task templates are not changed here. Earlier versions set default_priority = 1
   // permanently, which pulled the task out of the normal weekly rotation for good.
+  const mine = await assignmentInfo(c.env.DB, userTask.id);
+  await logActivity(c, 'assignment.dropped', { name: mine?.user_name, task: mine?.title, task_en: mine?.title_en }, mine?.user_name);
   await c.env.DB.prepare('DELETE FROM weekly_assignments WHERE id = ?').bind(userTask.id).run();
 
   return c.json({ success: true, message: 'Task dropped' });
+})
+
+// --- Admin area (separate password, set as Cloudflare secret ADMIN_PASSWORD) ---
+
+const ADMIN_MAX_FAILED_LOGINS = 5 // per 15 minutes
+
+function timingSafeEqual(a, b) {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
+}
+
+async function requireAdmin(c, next) {
+  if (!c.get('isAdmin')) return c.json({ error: 'Admin-Anmeldung erforderlich' }, 401)
+  await next()
+}
+
+app.post('/admin/login', async (c) => {
+  if (!c.env.ADMIN_PASSWORD) {
+    return c.json({ error: 'Admin-Passwort ist nicht eingerichtet (ADMIN_PASSWORD fehlt)' }, 503)
+  }
+  const db = c.env.DB
+  const failed = await db.prepare(
+    "SELECT COUNT(*) AS n FROM activity_log WHERE action = 'admin.login_failed' AND created_at > datetime('now', '-15 minutes')"
+  ).first()
+  if ((failed?.n || 0) >= ADMIN_MAX_FAILED_LOGINS) {
+    return c.json({ error: 'Zu viele Fehlversuche, bitte 15 Minuten warten' }, 429)
+  }
+
+  const { password } = await c.req.json().catch(() => ({}))
+  const ok = timingSafeEqual(await sha256(String(password || '')), await sha256(c.env.ADMIN_PASSWORD))
+  if (!ok) {
+    await logActivity(c, 'admin.login_failed', {}, c.get('actor')?.name || '?')
+    return c.json({ error: 'Admin-Passwort falsch' }, 401)
+  }
+
+  const bytes = crypto.getRandomValues(new Uint8Array(32))
+  const token = Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('')
+  await db.batch([
+    db.prepare(`DELETE FROM admin_sessions WHERE created_at < datetime('now', '-${ADMIN_SESSION_HOURS} hours')`),
+    db.prepare('INSERT INTO admin_sessions (token_hash) VALUES (?)').bind(await sha256(token))
+  ])
+  await logActivity(c, 'admin.login', {}, c.get('actor')?.name ? `Admin (${c.get('actor').name})` : 'Admin')
+  return c.json({ token, expiresInHours: ADMIN_SESSION_HOURS })
+})
+
+app.use('/admin/*', async (c, next) => {
+  if (c.req.path === '/api/admin/login') return next()
+  return requireAdmin(c, next)
+})
+
+app.post('/admin/logout', async (c) => {
+  await logActivity(c, 'admin.logout')
+  await c.env.DB.prepare('DELETE FROM admin_sessions WHERE token_hash = ?')
+    .bind(await sha256(c.req.header('X-Admin-Token') || '')).run()
+  return c.json({ success: true })
+})
+
+// Everything the admin page needs at a glance
+app.get('/admin/overview', async (c) => {
+  const db = c.env.DB
+  await ensureFiveUsers(db)
+  const weekStart = getMonday(new Date())
+
+  const { results: users } = await db.prepare('SELECT id, name, floor, is_setup FROM users ORDER BY is_setup DESC, id ASC').all()
+  const { results: stats } = await db.prepare(`
+    SELECT user_id,
+           COUNT(*) AS assigned,
+           SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed,
+           SUM(CASE WHEN status != 'completed' AND week_start_date < ? AND week_start_date >= ? THEN 1 ELSE 0 END) AS overdue,
+           MAX(completed_at) AS last_completed_at
+    FROM weekly_assignments
+    GROUP BY user_id
+  `).bind(weekStart, CARRYOVER_START_WEEK).all()
+  const statsByUser = Object.fromEntries(stats.map(s => [s.user_id, s]))
+
+  // Current week + every open overdue task (also of free slots, so nothing is hidden from the admin)
+  const { results: assignments } = await db.prepare(`
+    SELECT a.*, t.title, t.description, t.title_en, t.description_en, t.type, u.name as user_name, u.is_setup,
+           CASE WHEN a.week_start_date < ? THEN 1 ELSE 0 END AS is_overdue
+    FROM weekly_assignments a
+    JOIN task_templates t ON a.task_id = t.id
+    JOIN users u ON a.user_id = u.id
+    WHERE a.week_start_date = ?
+       OR (a.status != 'completed' AND a.week_start_date < ? AND a.week_start_date >= ?)
+    ORDER BY is_overdue DESC, a.week_start_date ASC, a.current_priority ASC
+  `).bind(weekStart, weekStart, weekStart, CARRYOVER_START_WEEK).all()
+
+  const { results: tasks } = await db.prepare('SELECT id, title, title_en, type, default_priority FROM task_templates ORDER BY type DESC, default_priority ASC, id ASC').all()
+
+  return c.json({
+    weekStart,
+    users: users.map(u => ({
+      ...u,
+      assigned: statsByUser[u.id]?.assigned || 0,
+      completed: statsByUser[u.id]?.completed || 0,
+      overdue: statsByUser[u.id]?.overdue || 0,
+      last_completed_at: statsByUser[u.id]?.last_completed_at || null
+    })),
+    assignments,
+    tasks
+  })
+})
+
+// Activity log, newest first. ?before=<id> for paging, ?type=<prefix> to filter (e.g. "assignment")
+app.get('/admin/activity', async (c) => {
+  const db = c.env.DB
+  await db.prepare("DELETE FROM activity_log WHERE created_at < datetime('now', '-365 days')").run()
+  const limit = Math.min(Number(c.req.query('limit')) || 100, 500)
+  const before = Number(c.req.query('before')) || null
+  const type = (c.req.query('type') || '').replace(/[^a-z_.]/g, '')
+
+  let sql = 'SELECT * FROM activity_log WHERE 1 = 1'
+  const args = []
+  if (before) { sql += ' AND id < ?'; args.push(before) }
+  if (type) { sql += ' AND action LIKE ?'; args.push(type + '%') }
+  sql += ' ORDER BY id DESC LIMIT ?'
+  args.push(limit)
+
+  const { results } = await db.prepare(sql).bind(...args).all()
+  return c.json(results.map(r => ({ ...r, details: (() => { try { return JSON.parse(r.details || '{}') } catch { return {} } })() })))
+})
+
+// Give an assignment to another roommate
+app.post('/admin/assignments/:id/reassign', async (c) => {
+  const db = c.env.DB
+  const id = Number(c.req.param('id'))
+  const { user_id } = await c.req.json()
+  const info = await assignmentInfo(db, id)
+  const target = await db.prepare('SELECT id, name FROM users WHERE id = ?').bind(user_id).first()
+  if (!info || !target) return c.json({ error: 'Aufgabe nicht gefunden' }, 404)
+
+  await db.prepare('UPDATE weekly_assignments SET user_id = ? WHERE id = ?').bind(target.id, id).run()
+  await logActivity(c, 'admin.assignment_reassigned', { task: info.title, task_en: info.title_en, from: info.user_name, to: target.name, week: info.week_start_date })
+  return c.json({ success: true })
+})
+
+// Mark as done / not done
+app.post('/admin/assignments/:id/status', async (c) => {
+  const db = c.env.DB
+  const id = Number(c.req.param('id'))
+  const { status } = await c.req.json()
+  if (status !== 'completed' && status !== 'pending') return c.json({ error: 'Ungültiger Status' }, 400)
+  const info = await assignmentInfo(db, id)
+  if (!info) return c.json({ error: 'Aufgabe nicht gefunden' }, 404)
+
+  await db.prepare(status === 'completed'
+    ? "UPDATE weekly_assignments SET status = 'completed', completed_at = CURRENT_TIMESTAMP WHERE id = ?"
+    : "UPDATE weekly_assignments SET status = 'pending', completed_at = NULL WHERE id = ?"
+  ).bind(id).run()
+  await logActivity(c, status === 'completed' ? 'admin.assignment_completed' : 'admin.assignment_reopened',
+    { task: info.title, task_en: info.title_en, assignee: info.user_name, week: info.week_start_date })
+  return c.json({ success: true })
+})
+
+app.delete('/admin/assignments/:id', async (c) => {
+  const db = c.env.DB
+  const id = Number(c.req.param('id'))
+  const info = await assignmentInfo(db, id)
+  if (!info) return c.json({ error: 'Aufgabe nicht gefunden' }, 404)
+  await db.prepare('DELETE FROM weekly_assignments WHERE id = ?').bind(id).run()
+  await logActivity(c, 'admin.assignment_deleted', { task: info.title, task_en: info.title_en, assignee: info.user_name, week: info.week_start_date })
+  return c.json({ success: true })
+})
+
+// Manually add a task for this week
+app.post('/admin/assignments', async (c) => {
+  const db = c.env.DB
+  const { task_id, user_id } = await c.req.json()
+  const task = await db.prepare('SELECT * FROM task_templates WHERE id = ?').bind(task_id).first()
+  const user = await db.prepare('SELECT id, name FROM users WHERE id = ?').bind(user_id).first()
+  if (!task || !user) return c.json({ error: 'Aufgabe nicht gefunden' }, 404)
+  const weekStart = getMonday(new Date())
+  try {
+    await db.prepare('INSERT INTO weekly_assignments (task_id, user_id, week_start_date, current_priority) VALUES (?, ?, ?, ?)')
+      .bind(task.id, user.id, weekStart, task.default_priority).run()
+  } catch (err) {
+    if (err.message && err.message.includes('UNIQUE')) return c.json({ error: 'Diese Aufgabe ist diese Woche schon verteilt' }, 409)
+    throw err
+  }
+  await logActivity(c, 'admin.assignment_created', { task: task.title, task_en: task.title_en, assignee: user.name, week: weekStart })
+  return c.json({ success: true }, 201)
+})
+
+// Redistribute the current week: open tasks are removed and distributed again,
+// tasks that were already completed this week stay as they are.
+app.post('/admin/week/regenerate', async (c) => {
+  const db = c.env.DB
+  await ensureFiveUsers(db)
+  const weekStart = getMonday(new Date())
+  const { results: done } = await db.prepare("SELECT task_id FROM weekly_assignments WHERE week_start_date = ? AND status = 'completed'").bind(weekStart).all()
+  const removed = await db.prepare("DELETE FROM weekly_assignments WHERE week_start_date = ? AND status != 'completed'").bind(weekStart).run()
+  const created = await generateWeek(db, weekStart, new Set(done.map(d => d.task_id)))
+  await logActivity(c, 'admin.week_regenerated', { week: weekStart, removed: removed.meta?.changes ?? null, count: created })
+  return c.json({ success: true, created })
+})
+
+// Forgive all overdue tasks of one roommate
+app.post('/admin/overdue/clear', async (c) => {
+  const db = c.env.DB
+  const { user_id } = await c.req.json()
+  const user = await db.prepare('SELECT id, name FROM users WHERE id = ?').bind(user_id).first()
+  if (!user) return c.json({ error: 'Mitbewohner nicht gefunden' }, 404)
+  const res = await db.prepare("DELETE FROM weekly_assignments WHERE user_id = ? AND status != 'completed' AND week_start_date < ?")
+    .bind(user.id, getMonday(new Date())).run()
+  await logActivity(c, 'admin.overdue_cleared', { name: user.name, count: res.meta?.changes ?? null })
+  return c.json({ success: true })
 })
 
 export const onRequest = handle(app)
