@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Calendar as CalendarIcon, Plus, Trash2, AlertCircle } from 'lucide-react'
 import { useI18n } from '../i18n'
+import { authFetch } from '../api'
 
 export default function Absences({ user }) {
   const [absences, setAbsences] = useState([])
@@ -10,7 +11,7 @@ export default function Absences({ user }) {
   const { t, locale } = useI18n()
 
   const loadAbsences = () => {
-    fetch('/api/absences')
+    authFetch('/api/absences')
       .then(res => res.json())
       .then(data => setAbsences(data))
   }
@@ -24,7 +25,7 @@ export default function Absences({ user }) {
     if (!startDate || !endDate) return
     
     setIsSubmitting(true)
-    await fetch('/api/absences', {
+    await authFetch('/api/absences', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user_id: user.id, start_date: startDate, end_date: endDate })
@@ -38,7 +39,7 @@ export default function Absences({ user }) {
 
   const handleDelete = async (id) => {
     if (!confirm(t('abs.confirmDelete'))) return
-    await fetch(`/api/absences/${id}`, { method: 'DELETE' })
+    await authFetch(`/api/absences/${id}`, { method: 'DELETE' })
     loadAbsences()
   }
 

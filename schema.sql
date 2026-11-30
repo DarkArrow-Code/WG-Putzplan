@@ -1,5 +1,7 @@
 -- schema.sql
 -- Drop tables if they exist
+DROP TABLE IF EXISTS admin_sessions;
+DROP TABLE IF EXISTS activity_log;
 DROP TABLE IF EXISTS sessions;
 DROP TABLE IF EXISTS security_codes;
 DROP TABLE IF EXISTS weekly_assignments;
@@ -86,6 +88,22 @@ CREATE TABLE IF NOT EXISTS security_codes (
     code TEXT NOT NULL,
     source TEXT,
     received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Activity log for the admin area (who did what and when)
+CREATE TABLE IF NOT EXISTS activity_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    actor TEXT,
+    action TEXT NOT NULL,
+    details TEXT -- JSON
+);
+CREATE INDEX IF NOT EXISTS idx_activity_log_created ON activity_log (created_at);
+
+-- Admin logins (token stored as SHA-256 hash only, valid 12 hours)
+CREATE TABLE IF NOT EXISTS admin_sessions (
+    token_hash TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 -- Create unique index to prevent duplicate task assignments per week

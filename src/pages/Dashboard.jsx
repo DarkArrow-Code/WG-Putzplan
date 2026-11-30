@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react'
 import { useI18n } from '../i18n'
+import { authFetch } from '../api'
 
 export default function Dashboard({ user, setUser }) {
   const [assignments, setAssignments] = useState([])
@@ -10,14 +11,14 @@ export default function Dashboard({ user, setUser }) {
   const loadAssignments = async () => {
     setIsLoading(true)
     // Attempt to fetch current week assignments
-    const res = await fetch('/api/assignments')
+    const res = await authFetch('/api/assignments')
     let data = await res.json()
     
     // If no assignments exist yet for this week, generate them
     // (overdue tasks from earlier weeks don't count here)
     if (!data.some(a => !a.is_overdue)) {
-      await fetch('/api/assignments/generate', { method: 'POST' })
-      const res2 = await fetch('/api/assignments')
+      await authFetch('/api/assignments/generate', { method: 'POST' })
+      const res2 = await authFetch('/api/assignments')
       data = await res2.json()
     }
     
@@ -30,14 +31,14 @@ export default function Dashboard({ user, setUser }) {
   }, [])
 
   const handleComplete = async (id) => {
-    await fetch(`/api/assignments/${id}/complete`, { method: 'POST' })
+    await authFetch(`/api/assignments/${id}/complete`, { method: 'POST' })
     loadAssignments()
   }
 
   const handleReassign = async () => {
     if(!confirm(t('dash.confirmReassign'))) return
     
-    await fetch('/api/assignments/reassign', {
+    await authFetch('/api/assignments/reassign', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user_id: user.id })

@@ -26,6 +26,7 @@ function Navigation({ user, onLogout }) {
             <Link to="/absences" className={`nav-link ${location.pathname === '/absences' ? 'active' : ''}`}>{t('nav.absences')}</Link>
             <Link to="/mail-code" className={`nav-link ${location.pathname === '/mail-code' ? 'active' : ''}`}>{t('nav.mailCode')}</Link>
             <Link to="/mitbewohner" className={`nav-link ${location.pathname === '/mitbewohner' ? 'active' : ''}`}>{t('nav.roommates')}</Link>
+            <Link to="/admin" className={`nav-link ${location.pathname === '/admin' ? 'active' : ''}`}>{t('nav.admin')}</Link>
           </div>
         </div>
         <div className="nav-actions">
@@ -82,9 +83,8 @@ function App() {
         <Route path="/mitbewohner" element={
           user ? <Roommates user={user} onLogout={handleLogout} /> : <Navigate to="/login" replace />
         } />
-        <Route path="/admin" element={
-          user ? <Admin /> : <Navigate to="/login" replace />
-        } />
+        {/* Admin area has its own password and also works without a roommate login */}
+        <Route path="/admin" element={<Admin />} />
       </Routes>
     </div>
   )
