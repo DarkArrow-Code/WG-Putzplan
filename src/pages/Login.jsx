@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useNavigate, Link } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { LogIn, UserPlus, Sparkles } from 'lucide-react'
 import { useI18n, LanguageSwitcher } from '../i18n'
 import { ThemeToggle } from '../theme'
@@ -209,9 +209,6 @@ export default function Login({ setUser }) {
             </button>
           </div>
         )}
-        <div className="login-admin-link-wrapper">
-          <Link to="/admin" className="login-admin-link">{t('nav.admin')}</Link>
-        </div>
       </div>
     </div>
   )

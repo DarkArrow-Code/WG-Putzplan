@@ -27,7 +27,6 @@ function Navigation({ user, onLogout }) {
             <Link to="/absences" className={`nav-link ${location.pathname === '/absences' ? 'active' : ''}`}>{t('nav.absences')}</Link>
             <Link to="/mail-code" className={`nav-link ${location.pathname === '/mail-code' ? 'active' : ''}`}>{t('nav.mailCode')}</Link>
             <Link to="/mitbewohner" className={`nav-link ${location.pathname === '/mitbewohner' ? 'active' : ''}`}>{t('nav.roommates')}</Link>
-            <Link to="/admin" className={`nav-link ${location.pathname === '/admin' ? 'active' : ''}`}>{t('nav.admin')}</Link>
           </div>
         </div>
         <div className="nav-actions">

@@ -1,9 +1,11 @@
 # Admin-Bereich
 
-Unter **/admin** (Link „Admin“ in der Navigation und auf der Login-Seite) gibt es einen eigenen, passwortgeschützten Bereich:
+Unter **/admin** gibt es einen eigenen, passwortgeschützten Bereich. Er ist nur über die Adresse erreichbar (z. B. `https://<deine-domain>/admin`), in der App gibt es keinen Link dorthin.
 
 - **Übersicht:** Statistik pro Mitbewohner (erledigt / zugeteilt, überfällig, zuletzt erledigt) und alle Aufgaben dieser Woche plus überfällige
 - **Eingreifen:** Aufgabe einer anderen Person geben, als erledigt markieren oder wieder öffnen, löschen, manuell vergeben, die ganze Woche neu verteilen, überfällige Aufgaben einer Person erlassen
+- **Statistik zurücksetzen:** löscht alle erledigten Aufgaben aus früheren Wochen (die Zähler starten neu). Aktuelle Woche und offene Aufgaben bleiben.
+- **Protokoll leeren:** löscht alle Protokolleinträge (ein Eintrag über das Leeren bleibt stehen)
 - **Protokoll:** Alles, was passiert, mit Zeit und Person: Logins (auch fehlgeschlagene), Registrierungen, erledigte Aufgaben, „Spontan abwesend“, Abwesenheiten, Änderungen an Aufgabenvorlagen, Wochenverteilung und alle Admin-Aktionen. Einträge werden nach 365 Tagen gelöscht.
 
 ## Passwort einrichten
