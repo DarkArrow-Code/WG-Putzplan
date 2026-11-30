@@ -914,13 +914,14 @@ app.get('/admin/overview', async (c) => {
   const { results: users } = await db.prepare('SELECT id, name, floor, is_setup FROM users ORDER BY is_setup DESC, id ASC').all()
   const { results: stats } = await db.prepare(`
     SELECT user_id,
-           COUNT(*) AS assigned,
+           -- open tasks from before the carry-over start are dead leftovers and don't count
+           SUM(CASE WHEN status = 'completed' OR week_start_date >= ? THEN 1 ELSE 0 END) AS assigned,
            SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed,
            SUM(CASE WHEN status != 'completed' AND week_start_date < ? AND week_start_date >= ? THEN 1 ELSE 0 END) AS overdue,
            MAX(completed_at) AS last_completed_at
     FROM weekly_assignments
     GROUP BY user_id
-  `).bind(weekStart, CARRYOVER_START_WEEK).all()
+  `).bind(CARRYOVER_START_WEEK, weekStart, CARRYOVER_START_WEEK).all()
   const statsByUser = Object.fromEntries(stats.map(s => [s.user_id, s]))
 
   // Current week + every open overdue task (also of free slots, so nothing is hidden from the admin)
@@ -1044,11 +1045,14 @@ app.post('/admin/week/regenerate', async (c) => {
   return c.json({ success: true, created })
 })
 
-// Reset statistics: deletes the history of completed tasks from earlier weeks.
-// The current week and open (overdue) tasks are not touched.
+// Reset statistics: deletes all tasks of earlier weeks – completed ones and old open
+// leftovers from before the carry-over start. The current week and overdue tasks
+// (open since the carry-over start) are not touched.
 app.post('/admin/stats/reset', async (c) => {
-  const res = await c.env.DB.prepare("DELETE FROM weekly_assignments WHERE status = 'completed' AND week_start_date < ?")
-    .bind(getMonday(new Date())).run()
+  const res = await c.env.DB.prepare(`
+    DELETE FROM weekly_assignments
+    WHERE week_start_date < ? AND (status = 'completed' OR week_start_date < ?)
+  `).bind(getMonday(new Date()), CARRYOVER_START_WEEK).run()
   await logActivity(c, 'admin.stats_reset', { count: res.meta?.changes ?? null })
   return c.json({ success: true, deleted: res.meta?.changes ?? null })
 })
