@@ -465,10 +465,23 @@ app.delete('/absences/:id', async (c) => {
 
 // --- Assignments ---
 
+// A new week starts on Monday at 01:00 German time (Europe/Berlin, summer and winter time).
+const WEEK_TIME_ZONE = 'Europe/Berlin'
+const WEEK_START_HOUR = 1
+
+// Returns the Monday (YYYY-MM-DD) of the week that is active at the given moment
 function getMonday(d) {
-  d = new Date(d);
-  var day = d.getDay(), diff = d.getDate() - day + (day == 0 ? -6 : 1);
-  return new Date(d.setDate(diff)).toISOString().split('T')[0];
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: WEEK_TIME_ZONE,
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23'
+    }).formatToParts(new Date(d)).map(p => [p.type, p.value])
+  )
+  // German wall-clock time, shifted so that Monday 01:00 becomes Monday 00:00
+  const local = new Date(Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour - WEEK_START_HOUR))
+  const day = local.getUTCDay()
+  local.setUTCDate(local.getUTCDate() - (day === 0 ? 6 : day - 1))
+  return local.toISOString().split('T')[0]
 }
 
 // Carry-over: tasks that were not completed stay open for their person and show up
